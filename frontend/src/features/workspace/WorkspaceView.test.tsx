@@ -15,6 +15,12 @@ import type {
 import { WorkspaceView } from "./WorkspaceView";
 
 const service = vi.hoisted(() => ({
+  OpenTerminal:
+    vi.fn<
+      (id: string, target: string) => Promise<{ runId: string; title: string }>
+    >(),
+  CloseTerminal:
+    vi.fn<(id: string, target: string, runId: string) => Promise<boolean>>(),
   Ready: vi.fn<() => Promise<void>>(),
   FinishFlush: vi.fn<(id: string, ok: boolean) => Promise<boolean>>(),
   Layout: vi.fn<() => Promise<Layout>>(),
@@ -24,15 +30,21 @@ const service = vi.hoisted(() => ({
   List: vi.fn<() => Promise<Workspace[] | null>>(),
   Add: vi.fn<() => Promise<Workspace | null>>(),
   Relocate: vi.fn<(id: string) => Promise<Workspace | null>>(),
-  Remove: vi.fn<(id: string) => Promise<void>>(),
+  RemovalTasks: vi.fn<() => Promise<{ runId: string; title: string }[]>>(),
+  Remove: vi.fn<(id: string, runIds: string[]) => Promise<void>>(),
 }));
 vi.mock("../../../bindings/workbench/internal/desktop", () => ({
   WorkspaceService: service,
 }));
+vi.mock("../terminal/TerminalScreen", () => ({
+  TerminalScreen: ({ runId }: { runId: string }) => (
+    <textarea aria-label={runId} />
+  ),
+}));
 const handlers = vi.hoisted(
   () => new Map<string, (event: { data: unknown }) => void>(),
 );
-vi.mock("../../events", () => ({
+vi.mock("../../runtime", () => ({
   Events: {
     On(name: string, handler: (event: { data: unknown }) => void) {
       handlers.set(name, handler);
@@ -44,6 +56,7 @@ function exit(data = "1") {
   handlers.get("workspace:flush")?.({ data });
 }
 beforeEach(() => {
+  service.RemovalTasks.mockResolvedValue([]);
   service.Ready.mockResolvedValue(undefined);
   service.FinishFlush.mockResolvedValue(true);
   vi.stubGlobal(
@@ -141,17 +154,20 @@ it("移除取消和失败均保留引用，确认成功只移除所选项", asyn
   render(<WorkspaceView />);
   await screen.findByText(a.path);
   click(b.name);
-  click("移除引用");
+  await act(async () => click("移除引用"));
   click("取消");
   expect(service.Remove).not.toHaveBeenCalled();
-  click("移除引用");
+  await act(async () => click("移除引用"));
   click("确认移除");
   expect((await screen.findByRole("alert")).textContent).toContain("写入失败");
   screen.getByText(b.path);
-  click("移除引用");
+  await act(async () => click("移除引用"));
   click("确认移除");
   await screen.findByText(a.path);
-  expect(service.Remove.mock.calls).toEqual([[b.id], [b.id]]);
+  expect(service.Remove.mock.calls).toEqual([
+    [b.id, []],
+    [b.id, []],
+  ]);
   expect(screen.queryByText(b.path)).toBeNull();
   expect(screen.getAllByRole("listitem")).toHaveLength(1);
 });
@@ -382,7 +398,7 @@ it("移除后恢复剩余工作区的滚动位置，再次点击 Shell 仍定位
       target: { scrollTop: 42 },
     });
     click(b.name);
-    click("移除引用");
+    await act(async () => click("移除引用"));
     click("确认移除");
     await screen.findByText(a.path);
     expect(screen.getByRole("tabpanel").scrollTop).toBe(42);
@@ -555,7 +571,7 @@ it("退出保存时已打开的移除弹窗不能提交，退出取消后可继�
   render(<WorkspaceView />);
   await screen.findByText("已保存");
   await act(async () => click("展开 alpha"));
-  click("移除引用");
+  await act(async () => click("移除引用"));
   await act(async () => exit());
   const confirm = screen.getByRole("button", { name: "确认移除" });
   expect(confirm.hasAttribute("disabled")).toBe(true);
@@ -564,4 +580,140 @@ it("退出保存时已打开的移除弹窗不能提交，退出取消后可继�
   await act(async () => fail());
   expect(service.FinishFlush).toHaveBeenCalledWith("1", false);
   expect(confirm.hasAttribute("disabled")).toBe(false);
+});
+
+async function newShell() {
+  fireEvent.keyDown(screen.getByRole("button", { name: "新建标签" }), {
+    key: "Enter",
+  });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "终端" }));
+}
+
+it("新建终端先保存配置，保留预览，切换工作区后复用原终端，关闭取消和失败均保留标签", async () => {
+  service.List.mockResolvedValue([a, b]);
+  service.OpenTerminal.mockResolvedValue({ runId: "run-a", title: "zsh" });
+  service.CloseTerminal.mockResolvedValueOnce(false)
+    .mockRejectedValueOnce(new Error("停止失败"))
+    .mockResolvedValueOnce(true);
+  render(<WorkspaceView />);
+  await screen.findByText("已保存");
+  edit("/bin/zsh");
+  await newShell();
+  const terminal = await screen.findByLabelText("run-a");
+  expect(service.SaveConfig.mock.invocationCallOrder[0]).toBeLessThan(
+    service.OpenTerminal.mock.invocationCallOrder[0],
+  );
+  const target = service.OpenTerminal.mock.calls[0][1];
+  expect(target).toMatch(/^terminal:/);
+  expect(service.SaveLayout.mock.calls.at(-1)?.[0].views?.[0]).toEqual({
+    id: a.id,
+    active: target,
+    expanded: false,
+    tabs: [
+      { target: "workspace", pinned: false, scrollTop: 0 },
+      { target, pinned: true, scrollTop: 0 },
+    ],
+  });
+  click(b.name);
+  await screen.findByText("已保存");
+  expect(terminal.closest("[hidden]")).toBeTruthy();
+  click(a.name);
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "zsh" }), { button: 0 });
+  expect(screen.getByLabelText("run-a")).toBe(terminal);
+  expect(terminal.closest("[hidden]")).toBeNull();
+  expect(service.OpenTerminal).toHaveBeenCalledTimes(1);
+  await act(async () => click("关闭 zsh"));
+  expect(service.CloseTerminal).toHaveBeenCalledWith(a.id, target, "run-a");
+  await act(async () => click("关闭 zsh"));
+  screen.getByText(/停止失败/);
+  expect(screen.getByLabelText("run-a")).toBe(terminal);
+  await act(async () => click("关闭 zsh"));
+  expect(screen.queryByLabelText("run-a")).toBeNull();
+  screen.getByRole("tab", { name: "工作区配置", selected: true });
+});
+
+it("恢复布局时等待 Ready 后为所有工作区创建 Shell，相同标签 ID 仍按工作区隔离", async () => {
+  const target = "terminal:9e71b7e6-1aaf-4d46-a6ce-f8fb302fd43d";
+  service.List.mockResolvedValue([a, b]);
+  service.Layout.mockResolvedValue({
+    sidebarOpen: true,
+    sidebarWidth: 300,
+    selected: a.id,
+    views: [a, b].map(({ id }) => ({
+      id,
+      active: target,
+      expanded: false,
+      tabs: [{ target, pinned: true, scrollTop: 0 }],
+    })),
+  });
+  let ready = () => {};
+  service.Ready.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        ready = resolve;
+      }),
+  );
+  service.OpenTerminal.mockImplementation(async (id) => ({
+    runId: "run-" + id,
+    title: "sh" + id,
+  }));
+  render(<WorkspaceView />);
+  await screen.findByRole("tab", { name: "终端" });
+  expect(service.OpenTerminal).not.toHaveBeenCalled();
+  await act(async () => ready());
+  expect(service.OpenTerminal.mock.calls).toEqual([
+    [a.id, target],
+    [b.id, target],
+  ]);
+  await screen.findByLabelText("run-1");
+  click(b.name);
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "sh2" }), { button: 0 });
+  await screen.findByLabelText("run-2");
+  expect(screen.getByLabelText("run-1").closest("[hidden]")).toBeTruthy();
+});
+it("移除确认列出任务，取消后重新查询，提交最新运行 ID，失败保留工作区", async () => {
+  service.List.mockResolvedValue([a, b]);
+  service.RemovalTasks.mockResolvedValueOnce([
+    { title: "zsh", runId: "old" },
+  ]).mockResolvedValueOnce([{ title: "bash", runId: "new" }]);
+  service.Remove.mockRejectedValueOnce(new Error("任务已改变"));
+  render(<WorkspaceView />);
+  await screen.findByText("已保存");
+  click("移除引用");
+  await screen.findByText("zsh");
+  click("取消");
+  expect(service.Remove).not.toHaveBeenCalled();
+  click("移除引用");
+  await screen.findByText("bash");
+  click("确认移除");
+  await screen.findByText(/任务已改变/);
+  expect(service.Remove).toHaveBeenCalledWith(a.id, ["new"]);
+  screen.getByText(a.path);
+});
+
+it("无效草稿阻止启动，失败可在原标签重试，取消退出后可继续操作", async () => {
+  service.List.mockResolvedValue([a]);
+  service.OpenTerminal.mockRejectedValueOnce(
+    new Error("Shell 不可用"),
+  ).mockResolvedValueOnce({ title: "sh", runId: "retried" });
+  service.FinishFlush.mockResolvedValueOnce(false);
+  render(<WorkspaceView />);
+  await screen.findByText("已保存");
+  edit("relative");
+  await newShell();
+  await screen.findByText(/请先保存工作区配置/);
+  expect(service.OpenTerminal).not.toHaveBeenCalled();
+  edit("/bin/sh");
+  await newShell();
+  await screen.findByText(/Shell 不可用/);
+  click("重试启动");
+  const terminal = await screen.findByLabelText("retried");
+  expect(service.OpenTerminal.mock.calls[1]).toEqual(
+    service.OpenTerminal.mock.calls[0],
+  );
+  await act(async () => exit());
+  expect(terminal.closest("[inert]")).toBeNull();
+  expect(service.CloseTerminal).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("tab", { name: "sh" }));
+  expect(document.activeElement).toBe(terminal);
 });

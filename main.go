@@ -78,6 +78,26 @@ func run() error {
 			e.Cancel()
 		}
 	})
-	app.RegisterService(application.NewService(desktop.New(workspace.New(db), chooseDirectory, guard)))
+	confirm := func(ctx context.Context, prompt desktop.Prompt) bool {
+		answer := make(chan bool, 1)
+		dialog := app.Dialog.Warning().AttachToWindow(window).SetTitle(prompt.Title).SetMessage(prompt.Message)
+		dialog.AddButton(prompt.Action).OnClick(func() { answer <- true })
+		dialog.AddButton(prompt.Cancel).SetAsDefault().SetAsCancel().OnClick(func() { answer <- false })
+		dialog.Show()
+		select {
+		case ok := <-answer:
+			return ok
+		case <-ctx.Done():
+			return false
+		}
+	}
+	service := desktop.New(
+		workspace.New(db),
+		chooseDirectory,
+		guard,
+		confirm,
+	)
+	desktop.RegisterStreams(app, window, service)
+	app.RegisterService(application.NewService(service))
 	return app.Run()
 }

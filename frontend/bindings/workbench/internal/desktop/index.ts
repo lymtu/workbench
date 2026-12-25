@@ -9,5 +9,6 @@ export {
 export type {
     Config,
     Layout,
+    Terminal,
     Workspace
 } from "./models.js";

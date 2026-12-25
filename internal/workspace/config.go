@@ -7,12 +7,39 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+
+	"github.com/google/uuid"
 
 	"workbench/internal/store"
 )
 
 func (r *Registry) Config(ctx context.Context, id string) (store.Config, error) {
 	return r.store.Config(ctx, id)
+}
+
+// Shell 在同一次引用读取中解析启动目录和配置，避免检查其他工作区的文件系统。
+func (r *Registry) Shell(ctx context.Context, id string) (dir, shell string, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	refs, err := r.store.References(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	for _, ref := range refs {
+		if ref.ID != id {
+			continue
+		}
+		if _, err := directory(ref.Path); err != nil {
+			return "", "", fmt.Errorf("工作区目录不可用: %w", err)
+		}
+		cfg, err := r.Config(ctx, id)
+		if err != nil {
+			return "", "", err
+		}
+		return ref.Path, cfg.Shell, nil
+	}
+	return "", "", errors.New("工作区不存在")
 }
 
 func (r *Registry) SaveConfig(ctx context.Context, id string, c store.Config) (store.Config, error) {
@@ -80,7 +107,9 @@ func validateView(v store.View) error {
 	var hasPreview bool
 	for _, tab := range v.Tabs {
 		if tab.Target != "workspace" && tab.Target != "shell" {
-			return errors.New("无效的配置项")
+			if !tab.IsPinned || !IsTerminalTarget(tab.Target) {
+				return errors.New("无效的标签")
+			}
 		}
 		// Wails 会把位置传给 JavaScript，避免保存无法精确还原的整数。
 		const maxSafeInteger = 1<<53 - 1
@@ -103,4 +132,17 @@ func validateView(v store.View) error {
 		return errors.New("当前标签不存在")
 	}
 	return nil
+}
+
+// IsTerminalTarget 校验终端标签的持久标识。进程的运行标识不进入布局。
+func IsTerminalTarget(target string) bool {
+	raw, ok := strings.CutPrefix(target, "terminal:")
+	if !ok {
+		return false
+	}
+	id, err := uuid.Parse(raw)
+	if err != nil || id.String() != raw {
+		return false
+	}
+	return id.Version() == 4 && id.Variant() == uuid.RFC4122
 }

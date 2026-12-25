@@ -7,13 +7,25 @@ import type { Tab, View } from "../../../bindings/workbench/internal/store";
 
 export type Target = "workspace" | "shell";
 export type ConfigTab = Tab & { target: Target };
-export type WorkspaceViewState = Omit<View, "tabs"> & { tabs: ConfigTab[] };
+export type TerminalTarget = `terminal:${string}`;
+type TerminalTab = Tab & { target: TerminalTarget };
+type WorkspaceTab = ConfigTab | TerminalTab;
+export type WorkspaceViewState = Omit<View, "tabs"> & { tabs: WorkspaceTab[] };
+export function isTerminal(tab: WorkspaceTab): tab is TerminalTab {
+  return tab.target.startsWith("terminal:");
+}
 type State = Omit<Layout, "views"> & { views: WorkspaceViewState[] };
 
-function validTab(tab: Tab): tab is ConfigTab {
+function validTab(tab: Tab): tab is WorkspaceTab {
   return (
     !!tab &&
-    (tab.target === "workspace" || tab.target === "shell") &&
+    (tab.target === "workspace" ||
+      tab.target === "shell" ||
+      (typeof tab.target === "string" &&
+        /^terminal:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+          tab.target,
+        ) &&
+        tab.pinned)) &&
     typeof tab.pinned === "boolean" &&
     Number.isSafeInteger(tab.scrollTop) &&
     tab.scrollTop >= 0
@@ -60,6 +72,7 @@ type Action =
   | { type: "resize"; width: number }
   | { type: "expand"; id: string }
   | { type: "open"; id: string; target: Target; pin?: boolean }
+  | { type: "terminal"; id: string; target: TerminalTarget }
   | { type: "activate" | "close"; id: string; target: string }
   | { type: "scroll"; id: string; target: string; top: number };
 
@@ -117,6 +130,11 @@ function reduce(layout: State, action: Action): State {
       }
       break;
     }
+    case "terminal":
+      selected = id;
+      active = action.target;
+      tabs.push({ target: action.target, pinned: true, scrollTop: 0 });
+      break;
     case "activate":
       if (!tabs.some((t) => t.target === action.target)) return layout;
       active = action.target;

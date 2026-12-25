@@ -15,7 +15,15 @@ func TestQuitGuard(t *testing.T) {
 		func(id string) { expired <- id },
 		func() { quit <- struct{}{} },
 	)
-	s := &WorkspaceService{guard: guard}
+	s := New(nil, nil, guard, nil)
+	finish := func(id string, success bool) bool {
+		t.Helper()
+		ok, err := s.FinishFlush(t.Context(), id, success)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
 	if !guard.ShouldQuit() {
 		t.Fatal("blocked before editor was ready")
 	}
@@ -43,7 +51,7 @@ func TestQuitGuard(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	if !s.FinishFlush(first, false) {
+	if !finish(first, false) {
 		t.Fatal("failed save not acknowledged")
 	}
 	second := request()
@@ -57,7 +65,7 @@ func TestQuitGuard(t *testing.T) {
 		t.Fatal("missing timeout")
 	}
 	third := request()
-	if s.FinishFlush(second, true) || s.FinishFlush("", true) {
+	if finish(second, true) || finish("", true) {
 		t.Fatal("stale or empty response accepted")
 	}
 	guard.expire(second)
@@ -66,7 +74,7 @@ func TestQuitGuard(t *testing.T) {
 		t.Fatal("exited after failure")
 	default:
 	}
-	if !s.FinishFlush(third, true) || s.FinishFlush(third, true) {
+	if !finish(third, true) || finish(third, true) {
 		t.Fatal("save confirmation must succeed exactly once")
 	}
 	select {

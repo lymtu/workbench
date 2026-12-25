@@ -5,10 +5,13 @@ import (
 	"fmt"
 
 	"workbench/internal/store"
+	"workbench/internal/workbench"
 	"workbench/internal/workspace"
 )
 
 type WorkspaceService struct {
+	sessions        *workbench.Sessions
+	confirm         func(context.Context, Prompt) bool
 	guard           *QuitGuard
 	registry        *workspace.Registry
 	chooseDirectory func() (string, error)
@@ -18,8 +21,12 @@ func New(
 	registry *workspace.Registry,
 	chooseDirectory func() (string, error),
 	guard *QuitGuard,
+	confirm func(context.Context, Prompt) bool,
 ) *WorkspaceService {
-	return &WorkspaceService{registry: registry, chooseDirectory: chooseDirectory, guard: guard}
+	return &WorkspaceService{
+		registry: registry, chooseDirectory: chooseDirectory, guard: guard,
+		sessions: workbench.NewSessions(registry), confirm: confirm,
+	}
 }
 
 type Workspace struct {
@@ -70,8 +77,8 @@ func (s *WorkspaceService) selectDirectory(
 	return &result, nil
 }
 
-func (s *WorkspaceService) Remove(ctx context.Context, id string) error {
-	return s.registry.Remove(ctx, id)
+func (s *WorkspaceService) Remove(ctx context.Context, id string, runIDs []string) error {
+	return s.sessions.Remove(ctx, id, runIDs)
 }
 
 type Config store.Config

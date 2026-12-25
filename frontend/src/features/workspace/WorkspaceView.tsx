@@ -13,7 +13,9 @@ import {
 import * as Tabs from "@radix-ui/react-tabs";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { ConfigPage } from "./ConfigPage";
-import { viewFor } from "./layout";
+import { useTerminals, terminalKey } from "./useTerminals";
+import { TerminalPanel } from "./TerminalPanel";
+import { viewFor, isTerminal } from "./layout";
 import { useWorkspaces } from "./useWorkspaces";
 import { useExitFlush } from "./useExitFlush";
 import { WorkspaceTabs } from "./WorkspaceTabs";
@@ -45,6 +47,7 @@ export function WorkspaceView() {
     busy,
     error,
     refresh,
+    change,
     choose,
     remove,
     layout,
@@ -55,10 +58,12 @@ export function WorkspaceView() {
     jump,
     layoutWrites,
   } = useWorkspaces();
-  const { editors, locked, exitError, initError } = useExitFlush(
+  const { ready, editors, locked, exitError, initError } = useExitFlush(
     layoutWrites,
     busy,
   );
+  const { terminals, update, prepare, addTerminal, closeTerminal } =
+    useTerminals({ current, change, dispatch }, editors, locked);
   const { sidebarOpen } = layout;
   const group = useRef<HTMLDivElement>(null);
   const separator = useRef<HTMLDivElement>(null);
@@ -224,7 +229,10 @@ export function WorkspaceView() {
               <WorkspaceTabs
                 current={current}
                 view={view}
-                busy={busy}
+                busy={busy || locked}
+                terminals={terminals}
+                addTerminal={addTerminal}
+                closeTerminal={closeTerminal}
                 dispatch={dispatch}
                 refresh={refresh}
               />
@@ -285,7 +293,11 @@ export function WorkspaceView() {
                     choose={choose}
                     remove={remove}
                     busy={busy || locked}
-                    tab={item.id === current?.id ? tab : undefined}
+                    tab={
+                      item.id === current?.id && tab && !isTerminal(tab)
+                        ? tab
+                        : undefined
+                    }
                     jump={jump}
                     editors={editors}
                     onScroll={(top) =>
@@ -299,6 +311,25 @@ export function WorkspaceView() {
                     }
                   />
                 ))}
+                {ready &&
+                  items?.flatMap((item) =>
+                    viewFor(layout, item.id)
+                      .tabs.filter(isTerminal)
+                      .map(({ target }) => (
+                        <TerminalPanel
+                          key={terminalKey(item.id, target)}
+                          id={item.id}
+                          target={target}
+                          state={terminals.get(terminalKey(item.id, target))}
+                          active={
+                            item.id === current?.id && tab?.target === target
+                          }
+                          disabled={busy || locked}
+                          update={update}
+                          prepare={prepare}
+                        />
+                      )),
+                  )}
               </div>
             </main>
           </Tabs.Root>

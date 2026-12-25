@@ -6,4 +6,12 @@ declare module "*/wails/runtime.js" {
   export interface CancellablePromise<T> extends Promise<T> {
     cancel(): void;
   }
+  export interface WailsSocket {
+    onopen: (() => void) | null;
+    onclose: (() => void) | null;
+    onmessage: ((event: { data: unknown }) => void) | null;
+    send(data: string): void;
+    close(): void;
+  }
+  export function Stream(name: string): WailsSocket;
 }

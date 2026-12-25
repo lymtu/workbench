@@ -32,7 +32,12 @@ func TestWorkspaceService(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		service := New(workspace.New(db), func() (string, error) { return selected, dialogErr }, &QuitGuard{})
+		service := New(
+			workspace.New(db),
+			func() (string, error) { return selected, dialogErr },
+			&QuitGuard{},
+			nil,
+		)
 		return db, service
 	}
 	db, s := open()
@@ -103,10 +108,10 @@ func TestWorkspaceService(t *testing.T) {
 		t.Fatalf("bad relocation %+v", updated)
 	}
 	check(*updated, *other)
-	if err := s.Remove(ctx, first.ID); err != nil {
+	if err := s.Remove(ctx, first.ID, []string{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Remove(ctx, first.ID); err == nil {
+	if err := s.Remove(ctx, first.ID, []string{}); err == nil {
 		t.Fatal("removed twice")
 	}
 	if _, err := s.Relocate(ctx, first.ID); err == nil {

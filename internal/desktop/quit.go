@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"crypto/rand"
 	"sync"
 	"time"
@@ -37,25 +38,22 @@ func (g *QuitGuard) ShouldQuit() bool {
 	return false
 }
 
-func (g *QuitGuard) expire(id string) {
-	if g.finish(id, false) {
-		g.timeout(id)
-	}
-}
-
-func (g *QuitGuard) finish(id string, success bool) bool {
+func (g *QuitGuard) ready() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if id == "" || id != g.pending {
-		return false
+	return g.isReady && !g.canQuit
+}
+
+func (g *QuitGuard) expire(id string) {
+	g.mu.Lock()
+	if id != g.pending || g.timer == nil {
+		g.mu.Unlock()
+		return
 	}
-	g.timer.Stop()
 	g.pending = ""
-	g.canQuit = success
-	if success {
-		go g.quit()
-	}
-	return true
+	g.timer = nil
+	g.mu.Unlock()
+	g.timeout(id)
 }
 
 // Ready 在主窗口注册保存监听之后、允许编辑之前调用。
@@ -66,6 +64,30 @@ func (s *WorkspaceService) Ready() {
 }
 
 // FinishFlush 只接受当前退出请求，拒绝超时、重复或过期的确认。
-func (s *WorkspaceService) FinishFlush(id string, success bool) bool {
-	return s.guard.finish(id, success)
+func (s *WorkspaceService) FinishFlush(ctx context.Context, id string, success bool) (bool, error) {
+	g := s.guard
+	g.mu.Lock()
+	valid := id != "" && id == g.pending
+	if !valid || g.timer == nil {
+		g.mu.Unlock()
+		return false, nil
+	}
+	// 保存超时只约束前端回执。确认期间仍保留请求，防止重复退出。
+	g.timer.Stop()
+	g.timer = nil
+	if !success {
+		g.pending = ""
+		g.mu.Unlock()
+		return true, nil
+	}
+	g.mu.Unlock()
+	ok, err := s.stopForQuit(ctx)
+	g.mu.Lock()
+	g.pending = ""
+	g.canQuit = ok
+	g.mu.Unlock()
+	if ok {
+		go g.quit()
+	}
+	return ok, err
 }

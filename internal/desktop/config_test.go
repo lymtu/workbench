@@ -19,7 +19,12 @@ func TestWorkspacePreferences(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { db.Close() })
-		return db, New(workspace.New(db), func() (string, error) { return selected, nil }, &QuitGuard{})
+		return db, New(
+			workspace.New(db),
+			func() (string, error) { return selected, nil },
+			&QuitGuard{},
+			nil,
+		)
 	}
 	db, s := open()
 	add := func() string {
@@ -73,7 +78,7 @@ func TestWorkspacePreferences(t *testing.T) {
 	}
 	checkConfig(first, saved)
 	checkLayout(layout)
-	if err := s.Remove(ctx, first); err != nil {
+	if err := s.Remove(ctx, first, []string{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Config(ctx, first); err == nil {

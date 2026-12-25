@@ -1,8 +1,9 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
 import { FolderOpen, Unlink, Terminal } from "lucide-react";
 import type { Workspace } from "../../../bindings/workbench/internal/desktop";
 import type { Editors } from "./useExitFlush";
+import { removalTasks, type Session } from "../terminal/session";
 import { useConfig } from "./useConfig";
 import type { ConfigTab } from "./layout";
 import {
@@ -21,10 +22,26 @@ function RemoveReference({
 }: {
   item: Workspace;
   disabled: boolean;
-  onRemove: () => void;
+  onRemove: (runIds: string[]) => void;
 }) {
+  const [tasks, setTasks] = useState<Session[]>();
+  const [error, setError] = useState("");
+  const request = useRef(0);
+  async function preview(open: boolean) {
+    const version = ++request.current;
+    setTasks(undefined);
+    setError("");
+    if (!open) return;
+    try {
+      const list = await removalTasks(item.id);
+      if (request.current === version) setTasks(list);
+    } catch (err) {
+      if (request.current === version)
+        setError("读取任务失败 · " + String(err));
+    }
+  }
   return (
-    <AlertDialog>
+    <AlertDialog onOpenChange={preview}>
       <AlertDialogTrigger className="button text-danger" disabled={disabled}>
         <Unlink size={14} />
         移除引用
@@ -37,14 +54,32 @@ function RemoveReference({
           <span className="block font-mono mb-3 text-ink break-all">
             {item.path}
           </span>
+          {error && (
+            <span role="alert" className="block text-danger mb-3 break-all">
+              {error}
+            </span>
+          )}
+          {!tasks && !error && (
+            <span className="block mb-3">正在检查运行中的任务…</span>
+          )}
+          {tasks && tasks.length > 0 && (
+            <span className="block mb-3 text-warning break-all">
+              将停止以下 {tasks.length} 个终端
+              {tasks.map((task) => (
+                <span className="block font-mono" key={task.runId}>
+                  {task.title}
+                </span>
+              ))}
+            </span>
+          )}
           工作台将清除该工作区的配置。目录及其中的文件会保留。
         </AlertDialogDescription>
         <div className="flex justify-end gap-2">
           <AlertDialogCancel className="button">取消</AlertDialogCancel>
           <AlertDialogAction
-            disabled={disabled}
+            disabled={disabled || !tasks}
             className="button destructive"
-            onClick={onRemove}
+            onClick={() => tasks && onRemove(tasks.map((task) => task.runId))}
           >
             确认移除
           </AlertDialogAction>
@@ -67,7 +102,7 @@ export function ConfigPage({
   current: Workspace;
   busy: boolean;
   choose: (target: Workspace) => void;
-  remove: (target: Workspace) => void;
+  remove: (target: Workspace, runIds: string[]) => void;
   tab?: ConfigTab;
   jump?: symbol;
   editors: Editors;
@@ -160,7 +195,7 @@ export function ConfigPage({
               key={current.id}
               item={current}
               disabled={busy}
-              onRemove={() => remove(current)}
+              onRemove={(runIds) => remove(current, runIds)}
             />
           </div>
         </section>

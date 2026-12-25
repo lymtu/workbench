@@ -17,6 +17,11 @@ export interface Layout {
     "views": store$0.View[] | null;
 }
 
+export interface Terminal {
+    "runId": string;
+    "title": string;
+}
+
 export interface Workspace {
     "id": string;
     "path": string;

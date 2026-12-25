@@ -13,6 +13,10 @@ export function Add(): $CancellablePromise<$models.Workspace | null> {
     return $Call.ByID(740260364);
 }
 
+export function CloseTerminal(id: string, target: string, runID: string): $CancellablePromise<boolean> {
+    return $Call.ByID(339264855, id, target, runID);
+}
+
 export function Config(id: string): $CancellablePromise<$models.Config> {
     return $Call.ByID(576871807, id);
 }
@@ -32,6 +36,10 @@ export function List(): $CancellablePromise<$models.Workspace[] | null> {
     return $Call.ByID(1476266729);
 }
 
+export function OpenTerminal(id: string, target: string): $CancellablePromise<$models.Terminal> {
+    return $Call.ByID(1328556965, id, target);
+}
+
 /**
  * Ready 在主窗口注册保存监听之后、允许编辑之前调用。
  */
@@ -43,8 +51,16 @@ export function Relocate(id: string): $CancellablePromise<$models.Workspace | nu
     return $Call.ByID(2591012954, id);
 }
 
-export function Remove(id: string): $CancellablePromise<void> {
-    return $Call.ByID(3836689573, id);
+export function RemovalTasks(id: string): $CancellablePromise<$models.Terminal[] | null> {
+    return $Call.ByID(1880252911, id);
+}
+
+export function Remove(id: string, runIDs: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(3836689573, id, runIDs);
+}
+
+export function ResizeTerminal(runID: string, rows: number, cols: number, redraw: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1980542973, runID, rows, cols, redraw);
 }
 
 export function SaveConfig(id: string, c: $models.Config): $CancellablePromise<$models.Config> {

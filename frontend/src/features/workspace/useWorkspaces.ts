@@ -105,9 +105,9 @@ export function useWorkspaces() {
     });
   }
 
-  function remove(target: Workspace) {
+  function remove(target: Workspace, runIds: string[]) {
     return change(async () => {
-      await WorkspaceService.Remove(target.id);
+      await WorkspaceService.Remove(target.id, runIds);
       setItems((previous) => previous?.filter((w) => w.id !== target.id));
       dispatch({ type: "remove", id: target.id });
       setJump(undefined);
@@ -120,6 +120,7 @@ export function useWorkspaces() {
     error,
     busy,
     refresh,
+    change,
     choose,
     remove,
     ...navigation,

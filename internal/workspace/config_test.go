@@ -90,3 +90,31 @@ func TestSaveLayout(t *testing.T) {
 		})
 	}
 }
+
+func TestTerminalLayout(t *testing.T) {
+	r, id := newTestWorkspace(t)
+	ctx := t.Context()
+	target := "terminal:dd66c584-298a-44ba-b955-ac39925f17fe"
+	layout := func(target string, pinned bool) store.Layout {
+		return store.Layout{SidebarWidth: 240, Views: []store.View{{
+			ID: id, Active: target, Tabs: []store.Tab{{Target: target, IsPinned: pinned}},
+		}}}
+	}
+	want := layout(target, true)
+	if err := r.SaveLayout(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []store.Layout{
+		layout(target, false),
+		layout("terminal:invalid", true),
+		layout("terminal:DD66C584-298A-44BA-B955-AC39925F17FE", true),
+		layout("terminal:dd66c584-298a-54ba-b955-ac39925f17fe", true),
+	} {
+		if err := r.SaveLayout(ctx, invalid); err == nil {
+			t.Fatalf("invalid terminal tab accepted %+v", invalid)
+		}
+	}
+	if got, err := r.Layout(ctx); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("layout %+v, %v", got, err)
+	}
+}

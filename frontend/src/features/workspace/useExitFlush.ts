@@ -1,6 +1,6 @@
 import { useState, useEffect, useEffectEvent, type RefObject } from "react";
 import { flushSync } from "react-dom";
-import { Events } from "../../events";
+import { Events } from "../../runtime";
 import { WorkspaceService } from "../../../bindings/workbench/internal/desktop";
 
 export type Editors = Map<
@@ -13,6 +13,7 @@ export function useExitFlush(
   busy: boolean,
 ) {
   const [editors] = useState<Editors>(() => new Map());
+  const [ready, setReady] = useState(false);
   const [locked, setLocked] = useState(true);
   const [initError, setInitError] = useState("");
   const [exitError, setError] = useState("");
@@ -56,7 +57,7 @@ export function useExitFlush(
               : "";
         const accepted = await WorkspaceService.FinishFlush(data, !error);
         if (active === data && (error || !accepted))
-          cancel("退出已取消 · " + (error || "请求已过期"));
+          cancel(error ? "退出已取消 · " + error : "退出已取消");
       } catch (err) {
         if (active === data) cancel("退出失败 · " + String(err));
       }
@@ -66,6 +67,7 @@ export function useExitFlush(
     });
     WorkspaceService.Ready()
       .then(() => {
+        setReady(true);
         if (!active) setLocked(false);
       })
       .catch((err) => setInitError("无法初始化退出保存 · " + String(err)));
@@ -75,5 +77,5 @@ export function useExitFlush(
       stopTimeout();
     };
   }, [editors, layoutWrites]);
-  return { editors, locked, exitError, initError };
+  return { ready, editors, locked, exitError, initError };
 }

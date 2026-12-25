@@ -1,13 +1,24 @@
 import { useEffect, useRef } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
-import { RefreshCw, Pin, X, Terminal, Settings2 } from "lucide-react";
-import type { WorkspaceViewState } from "./layout";
+import { Plus, RefreshCw, Pin, X, Terminal, Settings2 } from "lucide-react";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import { terminalKey, type TerminalState } from "./useTerminals";
+import {
+  isTerminal,
+  type TerminalTarget,
+  type WorkspaceViewState,
+} from "./layout";
 import type { useWorkspaces } from "./useWorkspaces";
 
 type Props = Pick<
   ReturnType<typeof useWorkspaces>,
   "current" | "busy" | "dispatch" | "refresh"
-> & { view?: WorkspaceViewState };
+> & {
+  view?: WorkspaceViewState;
+  terminals: Map<string, TerminalState>;
+  addTerminal: () => void;
+  closeTerminal: (target: TerminalTarget) => void;
+};
 
 export function WorkspaceTabs({
   current,
@@ -15,11 +26,14 @@ export function WorkspaceTabs({
   dispatch,
   refresh,
   view,
+  terminals,
+  addTerminal,
+  closeTerminal,
 }: Props) {
   const selected = useRef<HTMLDivElement>(null);
   useEffect(() => {
     selected.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [view?.id, view?.active]);
+  }, [view?.id, view?.active, terminals]);
   return (
     <header className="bar pr-2 gap-2 bg-panel text-muted">
       {current && view && view.tabs.length ? (
@@ -27,8 +41,19 @@ export function WorkspaceTabs({
           aria-label="工作区标签"
           className="flex h-full overflow-x-auto"
         >
-          {view.tabs.map(({ target, pinned }) => {
-            const label = target === "workspace" ? "工作区配置" : "Shell 路径";
+          {view.tabs.map((tab) => {
+            const { target, pinned } = tab;
+            const state = isTerminal(tab)
+              ? terminals.get(terminalKey(current.id, tab.target))
+              : undefined;
+            const label =
+              target === "workspace"
+                ? "工作区配置"
+                : target === "shell"
+                  ? "Shell 路径"
+                  : state && "session" in state
+                    ? state.session.title
+                    : "终端";
             return (
               <div
                 key={target}
@@ -45,11 +70,23 @@ export function WorkspaceTabs({
                   className="flex h-full items-center gap-2 px-3 focus-visible:-outline-offset-2"
                   disabled={busy}
                   title={pinned ? label : "双击固定标签"}
+                  onClick={(event) => {
+                    // Radix 在按下时聚焦标签，重复点击活动终端也应回到输入区。
+                    if (!isTerminal(tab)) return;
+                    const panel =
+                      event.currentTarget.getAttribute("aria-controls");
+                    if (panel)
+                      document
+                        .getElementById(panel)
+                        ?.querySelector("textarea")
+                        ?.focus();
+                  }}
                   onDoubleClick={() =>
+                    !isTerminal(tab) &&
                     dispatch({
                       type: "open",
                       id: current.id,
-                      target,
+                      target: tab.target,
                       pin: true,
                     })
                   }
@@ -62,20 +99,22 @@ export function WorkspaceTabs({
                   <span className={pinned ? "font-medium" : "italic"}>
                     {label}
                   </span>
-                  {pinned && (
+                  {pinned && !isTerminal(tab) && (
                     <Pin size={12} className="text-muted" aria-label="已固定" />
                   )}
                 </Tabs.Trigger>
                 <button
                   className="icon size-5"
                   aria-label={"关闭 " + label}
-                  disabled={busy}
+                  disabled={busy || (isTerminal(tab) && !state)}
                   onClick={() =>
-                    dispatch({
-                      type: "close",
-                      id: current.id,
-                      target,
-                    })
+                    isTerminal(tab)
+                      ? closeTerminal(tab.target)
+                      : dispatch({
+                          type: "close",
+                          id: current.id,
+                          target,
+                        })
                   }
                 >
                   <X size={13} />
@@ -86,6 +125,35 @@ export function WorkspaceTabs({
         </Tabs.List>
       ) : (
         <span className="pl-4 truncate">{current?.name ?? "Workbench"}</span>
+      )}
+      {current && (
+        <Menu.Root modal={false}>
+          <Menu.Trigger
+            aria-label="新建标签"
+            title="新建标签"
+            disabled={busy}
+            className="icon size-7 data-[state=open]:bg-selected"
+          >
+            <Plus size={16} />
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Content
+              align="start"
+              sideOffset={5}
+              className="min-w-36 border shadow-lg rounded-lg p-1 bg-surface"
+              onCloseAutoFocus={(event) => event.preventDefault()}
+            >
+              <Menu.Item
+                disabled={busy || !current.available}
+                className="flex items-center gap-2 rounded-md px-3 py-1.5 outline-none cursor-pointer data-highlighted:bg-selected data-disabled:text-muted data-disabled:cursor-default"
+                onSelect={addTerminal}
+              >
+                <Terminal size={15} />
+                终端
+              </Menu.Item>
+            </Menu.Content>
+          </Menu.Portal>
+        </Menu.Root>
       )}
       <button
         className="icon size-7 ml-auto"

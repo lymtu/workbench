@@ -5,15 +5,12 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
+import { WorkspaceView } from "./features/workspace/WorkspaceView";
 import "./style.css";
 
 const router = createRouter({
   history: createHashHistory(),
-  routeTree: createRootRoute({
-    component: () => (
-      <main className="grid min-h-screen place-items-center">Workbench</main>
-    ),
-  }),
+  routeTree: createRootRoute({ component: WorkspaceView }),
 });
 
 createRoot(document.getElementById("root")!).render(

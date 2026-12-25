@@ -1,0 +1,69 @@
+package desktop
+
+import (
+	"context"
+	"fmt"
+
+	"workbench/internal/workspace"
+)
+
+type WorkspaceService struct {
+	registry        *workspace.Registry
+	chooseDirectory func() (string, error)
+}
+
+func New(registry *workspace.Registry, chooseDirectory func() (string, error)) *WorkspaceService {
+	return &WorkspaceService{registry: registry, chooseDirectory: chooseDirectory}
+}
+
+type Workspace struct {
+	ID          string `json:"id"`
+	Path        string `json:"path"`
+	Name        string `json:"name"`
+	IsAvailable bool   `json:"available"`
+}
+
+func (s *WorkspaceService) List(ctx context.Context) ([]Workspace, error) {
+	entries, err := s.registry.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]Workspace, len(entries))
+	for i, e := range entries {
+		result[i] = Workspace(e)
+	}
+	return result, nil
+}
+
+func (s *WorkspaceService) Add(ctx context.Context) (*Workspace, error) {
+	return s.selectDirectory(ctx, s.registry.Add)
+}
+
+func (s *WorkspaceService) Relocate(ctx context.Context, id string) (*Workspace, error) {
+	return s.selectDirectory(ctx, func(ctx context.Context, path string) (workspace.Entry, error) {
+		return s.registry.Relocate(ctx, id, path)
+	})
+}
+
+func (s *WorkspaceService) selectDirectory(
+	ctx context.Context,
+	save func(context.Context, string) (workspace.Entry, error),
+) (*Workspace, error) {
+	path, err := s.chooseDirectory()
+	if err != nil {
+		return nil, fmt.Errorf("选择目录失败: %w", err)
+	}
+	if path == "" {
+		return nil, nil
+	}
+	entry, err := save(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	result := Workspace(entry)
+	return &result, nil
+}
+
+func (s *WorkspaceService) Remove(ctx context.Context, id string) error {
+	return s.registry.Remove(ctx, id)
+}

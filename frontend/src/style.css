@@ -1,1 +1,166 @@
 @import "tailwindcss";
+
+@theme {
+  --color-surface: #fff;
+  --color-panel: #f8f8fb;
+  --color-rail: #f0f0f5;
+  --color-line: #e5e5ec;
+  --color-muted: #686977;
+  --color-ink: #23242c;
+  --color-accent: #5849c4;
+  --color-selected: #e8e6fa;
+  --color-danger: #b83542;
+  --color-warning: #a35709;
+  --color-success: #259669;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-surface: #1b1c20;
+    --color-panel: #17181c;
+    --color-rail: #131417;
+    --color-line: #303138;
+    --color-muted: #a7a8b5;
+    --color-ink: #ededf2;
+    --color-accent: #bcb5ff;
+    --color-selected: #353252;
+    --color-danger: #ff9097;
+    --color-warning: #ebb475;
+    --color-success: #51c694;
+  }
+}
+@layer base {
+  * {
+    @apply border-line;
+  }
+  body {
+    color-scheme: light dark;
+    font:
+      13px/1.55 -apple-system,
+      BlinkMacSystemFont,
+      sans-serif;
+    @apply text-ink bg-surface select-none;
+  }
+  svg {
+    flex-shrink: 0;
+    stroke-width: 1.8;
+  }
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+  button:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
+  }
+}
+@layer components {
+  .bar {
+    @apply flex h-11 shrink-0 items-center border-b;
+  }
+  .icon,
+  .row,
+  .button {
+    @apply inline-flex items-center justify-center rounded-md transition-colors;
+  }
+  .icon {
+    @apply text-muted shrink-0;
+  }
+  .row {
+    @apply flex w-full justify-start gap-2 px-2.5 py-1.5 mb-0.5;
+  }
+  .row svg:first-child {
+    @apply text-muted;
+  }
+  .icon:enabled:hover,
+  .row:enabled:hover,
+  .button:enabled:hover {
+    @apply bg-rail;
+  }
+  .row[aria-current="true"],
+  .icon[aria-expanded="true"],
+  .icon[aria-expanded="true"]:hover,
+  .row[aria-current="true"]:enabled:hover {
+    @apply bg-selected font-medium;
+  }
+  .icon[aria-expanded="true"],
+  .row[aria-current="true"] svg:first-child {
+    @apply text-accent;
+  }
+  .button {
+    @apply border px-3 h-8 gap-2 font-medium shadow-xs bg-surface;
+  }
+  .button.primary,
+  .button.destructive {
+    @apply text-white border-black/10;
+    background: #6656d9;
+  }
+  .button.primary {
+    @apply h-9 px-4;
+  }
+  .button.destructive {
+    background: #bf3947;
+  }
+  .button.primary:enabled:hover {
+    background: #5848c7;
+  }
+  .button.destructive:enabled:hover {
+    background: #ae2735;
+  }
+}
+.illustration {
+  position: relative;
+  width: 210px;
+  height: 126px;
+}
+.illustration::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, var(--color-muted) 1px, transparent 1px)
+    center/12px 12px;
+  opacity: 0.4;
+  -webkit-mask-image: radial-gradient(ellipse, black, transparent 72%);
+  mask-image: radial-gradient(ellipse, black, transparent 72%);
+}
+.folder {
+  position: relative;
+  width: 64px;
+  height: 44px;
+  transform: rotate(-8deg);
+  border-radius: 0 7px 7px 7px;
+  background: #7463de;
+  box-shadow: 0 7px 16px #4c3bb52b;
+}
+.folder::before,
+.folder::after {
+  content: "";
+  position: absolute;
+  border-radius: 5px;
+}
+.folder::before {
+  width: 28px;
+  height: 14px;
+  top: -6px;
+  background: inherit;
+}
+.folder::after {
+  inset: 4px 5px;
+  background: #f4f3ff;
+  transform: rotate(5deg);
+}
+.folder svg {
+  position: absolute;
+  inset: auto -4px 0 auto;
+  z-index: 1;
+  width: 64px;
+  height: 36px;
+  padding: 7px;
+  color: white;
+  border-radius: 6px;
+  transform: skew(-10deg);
+  background: linear-gradient(#ad9fff, #8474e9);
+  box-shadow: inset 0 1px #ffffff70;
+}

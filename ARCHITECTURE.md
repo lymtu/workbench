@@ -150,7 +150,7 @@ Wails Stream 在桌面端复用资源服务，内部有传输缓冲和长轮询�
 - **jj**　默认沿用 [jj log](https://docs.jj-vcs.dev/latest/cli-reference/) 的 revset，全部历史用 `::`。用模板获取结构化记录，分别保留 commit ID、change ID、父节点、书签和工作副本标识。允许正常快照。只读限制指 UI 不提供仓库写入操作。一次刷新内的后续详情按确定的提交标识查询，避免把不同快照的结果拼在一起。
 - **呈现**　节点以工具与完整提交 ID 区分，jj 的 change ID 用于辅助恢复选中项，出现分歧时不能作为唯一键。过滤后的历史可能缺失父节点，应标示省略关系，禁止捏造分支或直接父子关系。按选择加载文件与单文件差异，二进制或超限文件展示原因。Go 解析 CLI 输出和文件身份，前端差异组件只处理标准补丁或文件内容。
 
-历史图优先验证 [react-git-log](https://github.com/TomPlum/react-git-log)。其分页组件限单条主线及合入历史，不能直接假定支持 jj 多头图。以多头、匿名变更、合并、省略节点、分页边界作为选型门槛。若不满足，保留原生图文本作为保真降级方案，再评估其他布局库。文件树和差异视图优先验证 [Pierre Trees](https://trees.software/) 与 [Pierre Diffs](https://diffs.com/docs)，统一主题，按容器宽度切换单双栏。分隔条使用 [react-resizable-panels](https://github.com/bvaughn/react-resizable-panels)。
+首版使用 CLI 原生图线与结构化节点列，保留连接行和省略标记。Go 解析受控模板与完整 ID，不依赖提交标题匹配。前端按同一查询快照分批展开。文件树和差异视图采用 [Pierre Trees](https://trees.software/) 与 [Pierre Diffs](https://diffs.com/docs)，统一主题，按容器宽度切换单双栏。分隔条使用 [react-resizable-panels](https://github.com/bvaughn/react-resizable-panels)。
 
 ## 8. 桌面生命周期
 
@@ -191,6 +191,10 @@ Wails Stream 在桌面端复用资源服务，内部有传输缓冲和长轮询�
 
 ### 落地顺序
 
-优先验证三个会影响架构选择的假设。先验证主窗口隐藏、菜单栏启停与 Dock 恢复，再验证 PTY 通过 Wails Stream 的吞吐、断连与停止，最后用真实仓库样本验证提交图。任一验证失败只调整该模块的适配方案。
+阶段 0 在 macOS 14.3.1 arm64 与 Wails 3.2.0 上做了三个隔离实验。下列结果用于选型，正式应用仍须执行上表的集成验证。
+
+1. 主窗口最小化时 AppKit 保持 Regular，关闭隐藏后变为 Accessory。附属窗口可启停临时进程，取消退出保留任务，重新打开时同一窗口恢复焦点。实测使用程序化事件，打包后需复查真实鼠标交互和 Dock 外观。
+2. 两个 PTY 分别运行交互式 zsh 和约 1 MiB/s 的连续输出。每会话 1 MiB 环形缓冲，独立输入流，输出按消费偏移补读。150 次中文命令注入到 xterm 回写的 P95 为 6 ms。断连 200 ms 连续补读，1.8 秒触发截断提示。停止后三个受管进程组均已回收。产品使用长整型偏移，退出前显式清理。25 秒稳定期不足以验证长时内存趋势，注入未覆盖输入法候选操作。
+3. [react-git-log](https://github.com/TomPlum/react-git-log) 3.5.1 的 HTML 网格漏画 jj 省略关系，多头分页出现多余连线。原生图在 Git 合并、jj 完整和过滤样本中分别核对 4、8、7 个节点。Trees 1.5.0 和 Diffs 1.7.3 在 WKWebView 中通过选中文件和 450/940 px 单双栏测试。超大历史与跨请求分页仍需验证。
 
 按可独立验收的功能推进。先完成目录引用与持久化，再完成普通终端、单服务、共享组与菜单栏联动、日志保存。版本展示可在工作区稳定后独立推进。每个功能同步覆盖失败路径和已实现文档。

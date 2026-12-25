@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"workbench/internal/desktop"
 	"workbench/internal/store"
@@ -25,9 +26,11 @@ func main() {
 }
 
 func run() error {
+	var guard *desktop.QuitGuard
 	app := application.New(application.Options{
-		Name:   "Workbench",
-		Assets: application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
+		ShouldQuit: func() bool { return guard.ShouldQuit() },
+		Name:       "Workbench",
+		Assets:     application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: "com.lumtu.workbench",
 			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
@@ -62,6 +65,19 @@ func run() error {
 			CanChooseFiles(false).CanChooseDirectories(true).
 			CanCreateDirectories(false).PromptForSingleSelection()
 	}
-	app.RegisterService(application.NewService(desktop.New(workspace.New(db), chooseDirectory)))
+	guard = desktop.NewQuitGuard(
+		func(id string) { window.EmitEvent("workspace:flush", id) },
+		func(id string) {
+			window.EmitEvent("workspace:flush-timeout", id)
+			app.Dialog.Warning().SetTitle("已取消退出").SetMessage("等待保存工作区超时，请检查修改后重试。").Show()
+		},
+		app.Quit,
+	)
+	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if !guard.ShouldQuit() {
+			e.Cancel()
+		}
+	})
+	app.RegisterService(application.NewService(desktop.New(workspace.New(db), chooseDirectory, guard)))
 	return app.Run()
 }

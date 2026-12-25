@@ -1,0 +1,188 @@
+import { useEffect, useReducer, useRef, useState } from "react";
+import {
+  WorkspaceService,
+  type Layout,
+} from "../../../bindings/workbench/internal/desktop";
+import type { Tab, View } from "../../../bindings/workbench/internal/store";
+
+export type Target = "workspace" | "shell";
+export type ConfigTab = Tab & { target: Target };
+export type WorkspaceViewState = Omit<View, "tabs"> & { tabs: ConfigTab[] };
+type State = Omit<Layout, "views"> & { views: WorkspaceViewState[] };
+
+function validTab(tab: Tab): tab is ConfigTab {
+  return (
+    !!tab &&
+    (tab.target === "workspace" || tab.target === "shell") &&
+    typeof tab.pinned === "boolean" &&
+    Number.isSafeInteger(tab.scrollTop) &&
+    tab.scrollTop >= 0
+  );
+}
+
+function validView(view: View): view is WorkspaceViewState {
+  return (
+    !!view &&
+    typeof view.id === "string" &&
+    !!view.id &&
+    typeof view.expanded === "boolean" &&
+    Array.isArray(view.tabs) &&
+    view.tabs.every(validTab) &&
+    new Set(view.tabs.map((t) => t.target)).size === view.tabs.length &&
+    view.tabs.filter((t) => !t.pinned).length <= 1 &&
+    (view.tabs.length
+      ? view.tabs.some((t) => t.target === view.active)
+      : view.active === "")
+  );
+}
+
+export function validateLayout(layout: Layout): State {
+  if (
+    !layout ||
+    typeof layout.selected !== "string" ||
+    typeof layout.sidebarOpen !== "boolean" ||
+    !Number.isInteger(layout.sidebarWidth) ||
+    layout.sidebarWidth < 160 ||
+    layout.sidebarWidth > 640 ||
+    !Array.isArray(layout.views) ||
+    !layout.views.every(validView) ||
+    new Set(layout.views.map((v) => v.id)).size !== layout.views.length
+  ) {
+    throw new Error("工作区布局无效");
+  }
+  return { ...layout, views: layout.views };
+}
+
+type Action =
+  | { type: "restore"; layout: State }
+  | { type: "remove"; id: string }
+  | { type: "toggleSidebar" }
+  | { type: "resize"; width: number }
+  | { type: "expand"; id: string }
+  | { type: "open"; id: string; target: Target; pin?: boolean }
+  | { type: "activate" | "close"; id: string; target: string }
+  | { type: "scroll"; id: string; target: string; top: number };
+
+export function viewFor(layout: State, id: string): WorkspaceViewState {
+  return (
+    layout.views.find((v) => v.id === id) ?? {
+      id,
+      expanded: false,
+      active: "workspace",
+      tabs: [{ target: "workspace", pinned: false, scrollTop: 0 }],
+    }
+  );
+}
+
+function reduce(layout: State, action: Action): State {
+  switch (action.type) {
+    case "restore":
+      return action.layout;
+    case "remove":
+      return {
+        ...layout,
+        selected: layout.selected === action.id ? "" : layout.selected,
+        views: layout.views.filter((v) => v.id !== action.id),
+      };
+    case "toggleSidebar":
+      return { ...layout, sidebarOpen: !layout.sidebarOpen };
+    case "resize":
+      return {
+        ...layout,
+        sidebarWidth: Math.max(160, Math.min(640, Math.round(action.width))),
+      };
+  }
+  const { id } = action;
+  const view = viewFor(layout, id);
+  let { active, expanded } = view;
+  const tabs = [...view.tabs];
+  let selected = layout.selected;
+  switch (action.type) {
+    case "expand":
+      expanded = !expanded;
+      break;
+    case "open": {
+      selected = id;
+      active = action.target;
+      const index = tabs.findIndex((t) => t.target === active);
+      if (index !== -1) {
+        if (action.pin) tabs[index] = { ...tabs[index], pinned: true };
+      } else {
+        const preview = tabs.findIndex((t) => !t.pinned);
+        tabs[preview === -1 ? tabs.length : preview] = {
+          target: action.target,
+          pinned: !!action.pin,
+          scrollTop: 0,
+        };
+      }
+      break;
+    }
+    case "activate":
+      if (!tabs.some((t) => t.target === action.target)) return layout;
+      active = action.target;
+      break;
+    case "close": {
+      const index = tabs.findIndex((t) => t.target === action.target);
+      if (index === -1) return layout;
+      tabs.splice(index, 1);
+      if (active === action.target)
+        active = tabs[index]?.target ?? tabs[index - 1]?.target ?? "";
+      break;
+    }
+    case "scroll": {
+      const index = tabs.findIndex((t) => t.target === action.target);
+      const scrollTop = Math.max(0, Math.round(action.top));
+      if (index === -1 || tabs[index].scrollTop === scrollTop) return layout;
+      tabs[index] = { ...tabs[index], scrollTop };
+    }
+  }
+  return {
+    ...layout,
+    selected,
+    views: [
+      ...layout.views.filter((v) => v.id !== id),
+      { id, active, expanded, tabs },
+    ],
+  };
+}
+
+export function useLayout() {
+  const [layout, dispatch] = useReducer(reduce, {
+    selected: "",
+    sidebarOpen: true,
+    sidebarWidth: 260,
+    views: [],
+  });
+  const restored = useRef<State | undefined>(undefined);
+  const [saveError, setSaveError] = useState("");
+  const [retry, retrySave] = useReducer((n) => n + 1, 0);
+  const queue = useRef(Promise.resolve(true));
+
+  useEffect(() => {
+    if (!restored.current || layout === restored.current) return;
+    // 拖动、滚动期间只排队最新的快照，写入按顺序完成。
+    let stale = false;
+    queue.current = queue.current.then(async () => {
+      if (stale) return true;
+      try {
+        await WorkspaceService.SaveLayout(layout);
+        if (!stale) setSaveError("");
+        return true;
+      } catch (err) {
+        if (!stale) setSaveError("保存布局失败 · " + String(err));
+        return false;
+      }
+    });
+    return () => {
+      stale = true;
+    };
+  }, [layout, retry]);
+  return {
+    layout,
+    dispatch,
+    restored,
+    saveError,
+    retrySave,
+    layoutWrites: queue,
+  };
+}

@@ -7,5 +7,7 @@ export {
 };
 
 export type {
+    Config,
+    Layout,
     Workspace
 } from "./models.js";

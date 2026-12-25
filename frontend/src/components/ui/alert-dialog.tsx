@@ -15,7 +15,7 @@ export function AlertDialogContent(
     <Primitive.Portal>
       <Primitive.Overlay className="fixed inset-0 bg-black/35" />
       <Primitive.Content
-        className="fixed left-1/2 top-1/2 w-[min(400px,92vw)] -translate-x-1/2 -translate-y-1/2 rounded-xl border bg-surface p-5 shadow-xl"
+        className="fixed left-1/2 top-1/2 w-[min(400px,92vw)] max-h-[90vh] overflow-auto -translate-x-1/2 -translate-y-1/2 rounded-xl border bg-surface p-5 shadow-xl"
         {...props}
       />
     </Primitive.Portal>

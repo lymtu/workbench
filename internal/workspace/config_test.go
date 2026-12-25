@@ -1,0 +1,92 @@
+package workspace
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"workbench/internal/store"
+)
+
+func newTestWorkspace(t *testing.T) (*Registry, string) {
+	t.Helper()
+	db, err := store.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	r := New(db)
+	w, err := r.Add(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r, w.ID
+}
+
+func TestSaveConfig(t *testing.T) {
+	ctx := t.Context()
+	r, id := newTestWorkspace(t)
+	dir := t.TempDir()
+	file := filepath.Join(dir, "not executable")
+	if err := os.WriteFile(file, []byte("text"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	current, err := r.SaveConfig(ctx, id, store.Config{Shell: "/bin/sh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, shell := range []string{"sh", dir, file, filepath.Join(dir, "missing")} {
+		if _, err := r.SaveConfig(ctx, id, store.Config{Version: current.Version, Shell: shell}); err == nil {
+			t.Fatalf("accepted invalid shell %q", shell)
+		}
+	}
+	if _, err := r.SaveConfig(ctx, id, store.Config{}); err == nil {
+		t.Fatal("accepted obsolete version")
+	}
+	if got, err := r.Config(ctx, id); err != nil || got != current {
+		t.Fatalf("failed write changed config %+v, %v", got, err)
+	}
+	current.Shell = ""
+	next, err := r.SaveConfig(ctx, id, current)
+	if err != nil || next != (store.Config{Version: 2}) {
+		t.Fatalf("clear override %+v, %v", next, err)
+	}
+}
+
+func TestSaveLayout(t *testing.T) {
+	ctx := t.Context()
+	r, id := newTestWorkspace(t)
+	empty := store.View{ID: id, Tabs: []store.Tab{}}
+	initial := store.Layout{Selected: id, SidebarWidth: 160, Views: []store.View{empty}}
+	if err := r.SaveLayout(ctx, initial); err != nil {
+		t.Fatal(err)
+	}
+	view := func(active string, tabs ...store.Tab) store.Layout {
+		return store.Layout{SidebarWidth: 640, Views: []store.View{{ID: id, Active: active, Tabs: tabs}}}
+	}
+	shell := store.Tab{Target: "shell"}
+	for name, invalid := range map[string]store.Layout{
+		"too narrow":        {SidebarWidth: 159, Views: []store.View{}},
+		"too wide":          {SidebarWidth: 641, Views: []store.View{}},
+		"no views":          {SidebarWidth: 260},
+		"no tabs":           view(""),
+		"unknown selection": {SidebarWidth: 260, Selected: "missing", Views: []store.View{}},
+		"unknown view":      {SidebarWidth: 260, Views: []store.View{{ID: "missing", Tabs: []store.Tab{}}}},
+		"duplicate view":    {SidebarWidth: 260, Views: []store.View{empty, empty}},
+		"unknown target":    view("other", store.Tab{Target: "other"}),
+		"duplicate tab":     view("shell", shell, store.Tab{Target: "shell", IsPinned: true}),
+		"two previews":      view("shell", shell, store.Tab{Target: "workspace"}),
+		"missing active":    view("workspace", shell),
+		"negative scroll":   view("shell", store.Tab{Target: "shell", ScrollTop: -1}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := r.SaveLayout(ctx, invalid); err == nil {
+				t.Fatal("accepted invalid layout")
+			}
+			if got, err := r.Layout(ctx); err != nil || !reflect.DeepEqual(got, initial) {
+				t.Fatalf("failed write changed layout %+v, %v", got, err)
+			}
+		})
+	}
+}

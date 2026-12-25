@@ -80,12 +80,12 @@
     @apply bg-rail;
   }
   .row[aria-current="true"],
-  .icon[aria-expanded="true"],
-  .icon[aria-expanded="true"]:hover,
+  nav .icon[aria-expanded="true"],
+  nav .icon[aria-expanded="true"]:hover,
   .row[aria-current="true"]:enabled:hover {
     @apply bg-selected font-medium;
   }
-  .icon[aria-expanded="true"],
+  nav .icon[aria-expanded="true"],
   .row[aria-current="true"] svg:first-child {
     @apply text-accent;
   }

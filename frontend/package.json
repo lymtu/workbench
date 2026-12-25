@@ -9,10 +9,12 @@
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "^1.2.6",
+    "@radix-ui/react-tabs": "^1.2.6",
     "@tanstack/react-router": "^1.172.1",
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-resizable-panels": "^4.28.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

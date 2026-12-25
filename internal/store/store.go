@@ -61,8 +61,17 @@ func initialize(ctx context.Context, tx *sql.Tx) error {
     path TEXT NOT NULL UNIQUE
 );
 PRAGMA user_version = 1;`)
-		return err
+		if err != nil {
+			return err
+		}
+		fallthrough
 	case 1:
+		_, err := tx.ExecContext(ctx, `ALTER TABLE workspaces ADD COLUMN shell TEXT NOT NULL DEFAULT '';
+ALTER TABLE workspaces ADD COLUMN config_version INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE layout (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL);
+PRAGMA user_version = 2;`)
+		return err
+	case 2:
 		return nil
 	default:
 		return fmt.Errorf("不支持的数据库版本 %d", version)
@@ -130,7 +139,10 @@ func (s *Store) Remove(ctx context.Context, id string) error {
 		if err != nil {
 			return fmt.Errorf("移除引用失败: %w", err)
 		}
-		return checkReference(result)
+		if err := checkReference(result); err != nil {
+			return err
+		}
+		return removeView(ctx, tx, id)
 	})
 }
 

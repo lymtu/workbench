@@ -4,16 +4,22 @@ import (
 	"context"
 	"fmt"
 
+	"workbench/internal/store"
 	"workbench/internal/workspace"
 )
 
 type WorkspaceService struct {
+	guard           *QuitGuard
 	registry        *workspace.Registry
 	chooseDirectory func() (string, error)
 }
 
-func New(registry *workspace.Registry, chooseDirectory func() (string, error)) *WorkspaceService {
-	return &WorkspaceService{registry: registry, chooseDirectory: chooseDirectory}
+func New(
+	registry *workspace.Registry,
+	chooseDirectory func() (string, error),
+	guard *QuitGuard,
+) *WorkspaceService {
+	return &WorkspaceService{registry: registry, chooseDirectory: chooseDirectory, guard: guard}
 }
 
 type Workspace struct {
@@ -66,4 +72,26 @@ func (s *WorkspaceService) selectDirectory(
 
 func (s *WorkspaceService) Remove(ctx context.Context, id string) error {
 	return s.registry.Remove(ctx, id)
+}
+
+type Config store.Config
+type Layout store.Layout
+
+func (s *WorkspaceService) Config(ctx context.Context, id string) (Config, error) {
+	c, err := s.registry.Config(ctx, id)
+	return Config(c), err
+}
+
+func (s *WorkspaceService) SaveConfig(ctx context.Context, id string, c Config) (Config, error) {
+	saved, err := s.registry.SaveConfig(ctx, id, store.Config(c))
+	return Config(saved), err
+}
+
+func (s *WorkspaceService) Layout(ctx context.Context) (Layout, error) {
+	l, err := s.registry.Layout(ctx)
+	return Layout(l), err
+}
+
+func (s *WorkspaceService) SaveLayout(ctx context.Context, l Layout) error {
+	return s.registry.SaveLayout(ctx, store.Layout(l))
 }

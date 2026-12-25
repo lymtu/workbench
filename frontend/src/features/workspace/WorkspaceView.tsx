@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import {
   CircleAlert,
   Folder,
@@ -6,56 +6,17 @@ import {
   FolderPlus,
   Layers,
   Plus,
-  RefreshCw,
-  Unlink,
+  Terminal,
+  ChevronRight,
+  Settings2,
 } from "lucide-react";
-import type { Workspace } from "../../../bindings/workbench/internal/desktop";
-import {
-  AlertDialog,
-  AlertDialogTrigger,
-  AlertDialogTitle,
-  AlertDialogDescription,
-  AlertDialogContent,
-  AlertDialogCancel,
-  AlertDialogAction,
-} from "../../components/ui/alert-dialog";
+import * as Tabs from "@radix-ui/react-tabs";
+import { Group, Panel, Separator } from "react-resizable-panels";
+import { ConfigPage } from "./ConfigPage";
+import { viewFor } from "./layout";
 import { useWorkspaces } from "./useWorkspaces";
-
-function RemoveReference({
-  item,
-  disabled,
-  onRemove,
-}: {
-  item: Workspace;
-  disabled: boolean;
-  onRemove: () => void;
-}) {
-  return (
-    <AlertDialog>
-      <AlertDialogTrigger className="button text-danger" disabled={disabled}>
-        <Unlink size={14} />
-        移除引用
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogTitle className="font-semibold text-base">
-          移除工作区引用？
-        </AlertDialogTitle>
-        <AlertDialogDescription className="my-4 text-muted">
-          <span className="block font-mono mb-3 text-ink break-all">
-            {item.path}
-          </span>
-          工作台将清除该工作区的配置。目录及其中的文件会保留。
-        </AlertDialogDescription>
-        <div className="flex justify-end gap-2">
-          <AlertDialogCancel className="button">取消</AlertDialogCancel>
-          <AlertDialogAction className="button destructive" onClick={onRemove}>
-            确认移除
-          </AlertDialogAction>
-        </div>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
+import { useExitFlush } from "./useExitFlush";
+import { WorkspaceTabs } from "./WorkspaceTabs";
 
 function Welcome({ add, busy }: { add: () => void; busy: boolean }) {
   return (
@@ -78,174 +39,271 @@ function Welcome({ add, busy }: { add: () => void; busy: boolean }) {
 }
 
 export function WorkspaceView() {
-  const { items, current, busy, error, refresh, choose, remove, select } =
-    useWorkspaces();
-  const [open, setOpen] = useState(true);
+  const {
+    items,
+    current,
+    busy,
+    error,
+    refresh,
+    choose,
+    remove,
+    layout,
+    open,
+    dispatch,
+    saveError,
+    retrySave,
+    jump,
+    layoutWrites,
+  } = useWorkspaces();
+  const { editors, locked, exitError, initError } = useExitFlush(
+    layoutWrites,
+    busy,
+  );
+  const { sidebarOpen } = layout;
+  const group = useRef<HTMLDivElement>(null);
+  const separator = useRef<HTMLDivElement>(null);
+  const view = current && viewFor(layout, current.id);
+  const tab = view?.tabs.find((t) => t.target === view.active);
   const active = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     active.current?.scrollIntoView?.({ block: "nearest" });
-  }, [open, current]);
+  }, [sidebarOpen, current]);
+  if (initError)
+    return (
+      <main role="alert" className="p-5 text-danger">
+        {initError}{" "}
+        <button className="button" onClick={() => window.location.reload()}>
+          重新加载
+        </button>
+      </main>
+    );
   const add = () => choose();
   return (
-    <div className="flex h-screen overflow-hidden">
+    <div inert={locked} className="flex h-screen overflow-hidden">
       <nav className="bg-rail border-r p-2">
         <button
           className="icon size-9"
           title="工作区"
           aria-label="工作区"
           aria-controls="workspaces"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
+          aria-expanded={sidebarOpen}
+          disabled={!items}
+          onClick={() => dispatch({ type: "toggleSidebar" })}
         >
           <Layers size={20} />
         </button>
       </nav>
-      <aside
-        id="workspaces"
-        hidden={!open}
-        className="bg-panel border-r w-[clamp(180px,23vw,264px)] shrink-0"
+      <Group
+        className="flex-1 min-w-0"
+        elementRef={group}
+        onLayoutChanged={(sizes, meta) => {
+          // 回调发生在 DOM 应用新尺寸之前，按已完成的百分比换算像素。
+          if (
+            meta.isUserInteraction &&
+            group.current &&
+            separator.current &&
+            Number.isFinite(sizes.sidebar)
+          )
+            dispatch({
+              type: "resize",
+              width:
+                ((group.current.clientWidth - separator.current.offsetWidth) *
+                  sizes.sidebar) /
+                100,
+            });
+        }}
       >
-        <header className="bar justify-between pl-4 pr-2">
-          <h2 className="font-semibold">工作区</h2>
-          <button
-            className="icon size-7"
-            title="添加工作区"
-            aria-label="添加工作区"
-            disabled={busy || !items}
-            onClick={add}
+        {sidebarOpen && items && (
+          <Panel
+            id="sidebar"
+            defaultSize={layout.sidebarWidth}
+            minSize={160}
+            maxSize={640}
+            groupResizeBehavior="preserve-pixel-size"
           >
-            <Plus size={17} />
-          </button>
-        </header>
-        <ul className="p-2 overflow-auto h-[calc(100%-44px)]">
-          {items?.map((item) => {
-            const selected = current?.id === item.id;
-            return (
-              <li key={item.id}>
+            <aside id="workspaces" className="bg-panel h-full">
+              <header className="bar justify-between pl-4 pr-2">
+                <h2 className="font-semibold">工作区</h2>
                 <button
-                  ref={selected ? active : null}
-                  className="row"
-                  aria-current={selected}
-                  title={item.path}
-                  disabled={busy}
-                  onClick={() => select(item.id)}
+                  className="icon size-7"
+                  title="添加工作区"
+                  aria-label="添加工作区"
+                  disabled={busy || !items}
+                  onClick={add}
                 >
-                  {selected ? <FolderOpen size={16} /> : <Folder size={16} />}
-                  <span className="truncate">{item.name}</span>
-                  {!item.available && (
-                    <CircleAlert
-                      size={14}
-                      className="text-warning ml-auto"
-                      aria-label="目录不可用"
-                    />
-                  )}
+                  <Plus size={17} />
                 </button>
-              </li>
-            );
-          })}
-          {items?.length === 0 && (
-            <li className="px-2 py-1 text-muted text-xs">暂无工作区</li>
-          )}
-        </ul>
-      </aside>
-      <main className="flex flex-col flex-1 min-w-0" aria-busy={busy}>
-        <header className="bar px-4 gap-2 text-muted">
-          <span>Workbench</span>
-          {current && (
-            <>
-              <span aria-hidden className="opacity-50">
-                /
-              </span>
-              <span className="truncate text-ink">{current.name}</span>
-            </>
-          )}
-          <button
-            className="icon size-7 ml-auto"
-            disabled={busy}
-            title="刷新工作区"
-            aria-label="刷新工作区"
-            onClick={refresh}
+              </header>
+              <ul className="p-2 overflow-auto h-[calc(100%-44px)]">
+                {items?.map((item) => {
+                  const { expanded } = viewFor(layout, item.id);
+                  const selected = current?.id === item.id;
+                  return (
+                    <li key={item.id}>
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          ref={selected ? active : null}
+                          className="row min-w-0"
+                          aria-current={selected}
+                          title={item.path}
+                          disabled={busy}
+                          onClick={() => open(item.id, "workspace")}
+                          onDoubleClick={() => open(item.id, "workspace", true)}
+                        >
+                          {selected ? (
+                            <FolderOpen size={16} />
+                          ) : (
+                            <Folder size={16} />
+                          )}
+                          <span className="truncate">{item.name}</span>
+                          {!item.available && (
+                            <CircleAlert
+                              size={14}
+                              className="text-warning ml-auto"
+                              aria-label="目录不可用"
+                            />
+                          )}
+                        </button>
+                        <button
+                          className="icon size-6"
+                          aria-label={
+                            (expanded ? "收起 " : "展开 ") + item.name
+                          }
+                          aria-expanded={expanded}
+                          disabled={busy}
+                          onClick={() =>
+                            dispatch({ type: "expand", id: item.id })
+                          }
+                        >
+                          <ChevronRight
+                            size={14}
+                            className={expanded ? "rotate-90" : ""}
+                          />
+                        </button>
+                      </div>
+                      {expanded && (
+                        <div className="ml-4 pl-2 border-l mb-1">
+                          <button
+                            className="row text-muted"
+                            disabled={busy}
+                            aria-current={selected && view?.active === "shell"}
+                            onClick={() => open(item.id, "shell")}
+                            onDoubleClick={() => open(item.id, "shell", true)}
+                          >
+                            <Terminal size={14} />
+                            Shell 路径
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+                {items?.length === 0 && (
+                  <li className="px-2 py-1 text-muted text-xs">暂无工作区</li>
+                )}
+              </ul>
+            </aside>
+          </Panel>
+        )}
+        {sidebarOpen && items && (
+          <Separator
+            elementRef={separator}
+            className="w-px bg-line hover:bg-accent focus:bg-accent"
+            aria-label="调整工作区列表宽度"
+          />
+        )}
+        <Panel id="content" minSize="40%">
+          <Tabs.Root
+            className="h-full"
+            value={view?.active ?? ""}
+            onValueChange={(target) =>
+              current && dispatch({ type: "activate", id: current.id, target })
+            }
           >
-            <RefreshCw size={14} />
-          </button>
-        </header>
-        <div className="flex flex-col flex-1 overflow-auto">
-          {error && (
-            <div
-              role="alert"
-              className="text-danger bg-panel border-b py-3 px-5 break-all"
-            >
-              {error}
-            </div>
-          )}
-          {!items ? (
-            <div className="m-auto text-muted">
-              {error ? (
-                <button className="button" onClick={refresh}>
-                  重新加载
-                </button>
-              ) : (
-                "正在加载工作区…"
-              )}
-            </div>
-          ) : !current ? (
-            <Welcome add={add} busy={busy} />
-          ) : (
-            <section className="w-full max-w-3xl mx-auto p-[6%]">
-              <div className="flex items-center gap-3">
-                <div className="grid place-items-center size-10 shrink-0 rounded-xl bg-selected text-accent">
-                  <FolderOpen size={22} />
-                </div>
-                <h1 className="text-xl font-semibold break-all">
-                  {current.name}
-                </h1>
-              </div>
-              <div className="mt-8 border-b pb-3 flex items-center gap-3 justify-between flex-wrap">
-                <h2 className="font-medium">本地目录</h2>
-                <span
-                  className={
-                    current.available
-                      ? "text-muted text-xs"
-                      : "text-warning text-xs"
-                  }
-                >
-                  <span
-                    className={
-                      "inline-block size-1.5 rounded-full mr-2 align-middle " +
-                      (current.available ? "bg-success" : "bg-warning")
+            <main className="flex flex-col h-full min-w-0" aria-busy={busy}>
+              <WorkspaceTabs
+                current={current}
+                view={view}
+                busy={busy}
+                dispatch={dispatch}
+                refresh={refresh}
+              />
+              <div className="flex flex-col flex-1 overflow-auto">
+                {exitError && (
+                  <div
+                    role="alert"
+                    className="text-danger bg-panel border-b py-2 px-5 break-all"
+                  >
+                    {exitError}
+                  </div>
+                )}
+                {saveError && (
+                  <div
+                    role="alert"
+                    className="text-danger bg-panel border-b py-2 px-5 break-all"
+                  >
+                    {saveError}{" "}
+                    <button className="button" onClick={retrySave}>
+                      重试
+                    </button>
+                  </div>
+                )}
+                {error && (
+                  <div
+                    role="alert"
+                    className="text-danger bg-panel border-b py-3 px-5 break-all"
+                  >
+                    {error}
+                  </div>
+                )}
+                {!items ? (
+                  <div className="m-auto text-muted">
+                    {error ? (
+                      <button className="button" onClick={refresh}>
+                        重新加载
+                      </button>
+                    ) : (
+                      "正在加载工作区…"
+                    )}
+                  </div>
+                ) : !current ? (
+                  <Welcome add={add} busy={busy} />
+                ) : !tab ? (
+                  <button
+                    className="m-auto button"
+                    disabled={busy}
+                    onClick={() => open(current.id, "workspace")}
+                  >
+                    <Settings2 size={15} />
+                    打开工作区配置
+                  </button>
+                ) : null}
+                {items?.map((item) => (
+                  <ConfigPage
+                    key={item.id}
+                    current={item}
+                    choose={choose}
+                    remove={remove}
+                    busy={busy || locked}
+                    tab={item.id === current?.id ? tab : undefined}
+                    jump={jump}
+                    editors={editors}
+                    onScroll={(top) =>
+                      tab &&
+                      dispatch({
+                        type: "scroll",
+                        id: item.id,
+                        target: tab.target,
+                        top,
+                      })
                     }
                   />
-                  {current.available ? "可用" : "目录不可用"}
-                </span>
+                ))}
               </div>
-              <p className="font-mono py-4 break-all whitespace-pre-wrap select-text">
-                {current.path}
-              </p>
-              {!current.available && (
-                <p className="mb-4 text-warning">
-                  无法访问此目录。请检查访问权限，或重新定位到新的目录。
-                </p>
-              )}
-              <div className="flex gap-2 flex-wrap">
-                <button
-                  className="button"
-                  disabled={busy}
-                  onClick={() => choose(current)}
-                >
-                  <FolderOpen size={15} />
-                  重新定位
-                </button>
-                <RemoveReference
-                  key={current.id}
-                  item={current}
-                  disabled={busy}
-                  onRemove={() => remove(current)}
-                />
-              </div>
-            </section>
-          )}
-        </div>
-      </main>
+            </main>
+          </Tabs.Root>
+        </Panel>
+      </Group>
     </div>
   );
 }

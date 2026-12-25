@@ -4,6 +4,8 @@ import {
   type Workspace,
 } from "../../../bindings/workbench/internal/desktop";
 
+import { useLayout, validateLayout, type Target } from "./layout";
+
 function validate(item: Workspace) {
   if (
     !item ||
@@ -22,10 +24,13 @@ function validate(item: Workspace) {
 
 export function useWorkspaces() {
   const [items, setItems] = useState<Workspace[]>();
-  const [selected, setSelected] = useState("");
+  const navigation = useLayout();
+  const { layout, dispatch, restored } = navigation;
+  const [jump, setJump] = useState<symbol>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const current = items?.find((item) => item.id === selected) ?? items?.[0];
+  const current =
+    items?.find((item) => item.id === layout.selected) ?? items?.[0];
   const writing = useRef(false);
   const version = useRef(0);
 
@@ -33,17 +38,27 @@ export function useWorkspaces() {
     if (writing.current) return;
     const request = ++version.current;
     try {
-      const results = await WorkspaceService.List();
+      const [results, initial] = await Promise.all([
+        WorkspaceService.List(),
+        restored.current
+          ? undefined
+          : WorkspaceService.Layout().then(validateLayout),
+      ]);
       if (request !== version.current) return;
       if (results !== null && !Array.isArray(results))
         throw new Error("工作区列表无效");
-      setItems((results ?? []).map(validate));
+      const list = (results ?? []).map(validate);
+      if (initial) {
+        restored.current = initial;
+        dispatch({ type: "restore", layout: initial });
+      }
+      setItems(list);
       setError("");
     } catch (err) {
       if (request === version.current)
         setError("读取工作区失败 · " + String(err));
     }
-  }, []);
+  }, [dispatch, restored]);
 
   useEffect(() => {
     void refresh();
@@ -85,7 +100,8 @@ export function useWorkspaces() {
           ? list.map((w) => (w.id === item.id ? item : w))
           : [...list, item];
       });
-      setSelected(item.id);
+      dispatch({ type: "open", id: item.id, target: "workspace" });
+      setJump(Symbol());
     });
   }
 
@@ -93,7 +109,8 @@ export function useWorkspaces() {
     return change(async () => {
       await WorkspaceService.Remove(target.id);
       setItems((previous) => previous?.filter((w) => w.id !== target.id));
-      setSelected("");
+      dispatch({ type: "remove", id: target.id });
+      setJump(undefined);
     });
   }
 
@@ -105,9 +122,12 @@ export function useWorkspaces() {
     refresh,
     choose,
     remove,
-    select(id: string) {
+    ...navigation,
+    jump,
+    open(id: string, target: Target, pin = false) {
       if (writing.current) return;
-      setSelected(id);
+      dispatch({ type: "open", id, target, pin });
+      setJump(Symbol());
       setError("");
     },
   };

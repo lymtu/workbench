@@ -6,11 +6,21 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import type { Workspace } from "../../../bindings/workbench/internal/desktop";
+import { beforeEach, afterEach, expect, it, vi } from "vitest";
+import type {
+  Workspace,
+  Config,
+  Layout,
+} from "../../../bindings/workbench/internal/desktop";
 import { WorkspaceView } from "./WorkspaceView";
 
 const service = vi.hoisted(() => ({
+  Ready: vi.fn<() => Promise<void>>(),
+  FinishFlush: vi.fn<(id: string, ok: boolean) => Promise<boolean>>(),
+  Layout: vi.fn<() => Promise<Layout>>(),
+  SaveLayout: vi.fn<(layout: Layout) => Promise<void>>(),
+  Config: vi.fn<(id: string) => Promise<Config>>(),
+  SaveConfig: vi.fn<(id: string, c: Config) => Promise<Config>>(),
   List: vi.fn<() => Promise<Workspace[] | null>>(),
   Add: vi.fn<() => Promise<Workspace | null>>(),
   Relocate: vi.fn<(id: string) => Promise<Workspace | null>>(),
@@ -19,7 +29,46 @@ const service = vi.hoisted(() => ({
 vi.mock("../../../bindings/workbench/internal/desktop", () => ({
   WorkspaceService: service,
 }));
+const handlers = vi.hoisted(
+  () => new Map<string, (event: { data: unknown }) => void>(),
+);
+vi.mock("../../events", () => ({
+  Events: {
+    On(name: string, handler: (event: { data: unknown }) => void) {
+      handlers.set(name, handler);
+      return () => handlers.delete(name);
+    },
+  },
+}));
+function exit(data = "1") {
+  handlers.get("workspace:flush")?.({ data });
+}
+beforeEach(() => {
+  service.Ready.mockResolvedValue(undefined);
+  service.FinishFlush.mockResolvedValue(true);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  service.Layout.mockResolvedValue({
+    sidebarOpen: true,
+    sidebarWidth: 260,
+    selected: "",
+    views: [],
+  });
+  service.Config.mockResolvedValue({ version: 0, shell: "" });
+  service.SaveConfig.mockImplementation(async (_, c) => ({
+    ...c,
+    version: c.version + 1,
+  }));
+  service.SaveLayout.mockResolvedValue(undefined);
+});
 afterEach(() => {
+  vi.unstubAllGlobals();
   cleanup();
   vi.resetAllMocks();
 });
@@ -105,4 +154,414 @@ it("移除取消和失败均保留引用，确认成功只移除所选项", asyn
   expect(service.Remove.mock.calls).toEqual([[b.id], [b.id]]);
   expect(screen.queryByText(b.path)).toBeNull();
   expect(screen.getAllByRole("listitem")).toHaveLength(1);
+});
+
+function edit(value: string) {
+  const input = screen.getByRole("textbox", { name: "Shell 路径" });
+  fireEvent.change(input, { target: { value } });
+  return input;
+}
+
+it("箭头不切换工作区，单击替换预览，固定后标签独立并共享草稿", async () => {
+  service.List.mockResolvedValue([a, b]);
+  render(<WorkspaceView />);
+  await screen.findByText("已保存");
+  click("展开 beta");
+  screen.getByText(a.path);
+  expect(service.Config.mock.calls).toEqual([[a.id]]);
+  click("收起 beta");
+  click("展开 alpha");
+  click("Shell 路径");
+  expect(screen.getAllByRole("tab")).toHaveLength(1);
+  screen.getByRole("tab", { name: "Shell 路径", selected: true });
+  fireEvent.doubleClick(screen.getByRole("button", { name: "Shell 路径" }));
+  edit("relative");
+  click(a.name);
+  expect(screen.getAllByRole("tab")).toHaveLength(2);
+  expect(screen.getByDisplayValue("relative")).toBeTruthy();
+  click("Shell 路径");
+  expect(screen.getAllByRole("tab")).toHaveLength(2);
+  click("收起 alpha");
+  screen.getByRole("tab", { name: /Shell 路径/, selected: true });
+  click("关闭 Shell 路径");
+  screen.getByRole("tab", { name: "工作区配置", selected: true });
+  click("关闭 工作区配置");
+  click("打开工作区配置");
+  screen.getByDisplayValue("relative");
+  expect(service.SaveConfig).not.toHaveBeenCalled();
+});
+
+it("连续修改只保存末值，失焦即时保存，旧响应不覆盖新输入或其他工作区", async () => {
+  service.List.mockResolvedValue([a, b]);
+  let finish: (c: Config) => void = () => {};
+  service.SaveConfig.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  render(<WorkspaceView />);
+  await screen.findByText("已保存");
+  vi.useFakeTimers();
+  try {
+    edit("/bin/z");
+    edit("/bin/zsh");
+    expect(service.SaveConfig).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTimeAsync(400));
+    expect(service.SaveConfig.mock.calls).toEqual([
+      [a.id, { version: 0, shell: "/bin/zsh" }],
+    ]);
+    fireEvent.blur(edit("/bin/sh"));
+    expect(service.SaveConfig).toHaveBeenCalledTimes(1);
+    await act(async () => click(b.name));
+    await act(async () => finish({ version: 1, shell: "/bin/zsh" }));
+    expect(service.SaveConfig).toHaveBeenLastCalledWith(a.id, {
+      version: 1,
+      shell: "/bin/sh",
+    });
+    screen.getByDisplayValue("");
+    click(a.name);
+    screen.getByDisplayValue("/bin/sh");
+    fireEvent.blur(edit(""));
+    expect(service.SaveConfig).toHaveBeenLastCalledWith(a.id, {
+      version: 2,
+      shell: "",
+    });
+    await act(async () => {});
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("写入失败后保留草稿和版本，可切回重试", async () => {
+  service.List.mockResolvedValue([a, b]);
+  service.SaveConfig.mockRejectedValueOnce(new Error("不可执行"));
+  render(<WorkspaceView />);
+  await screen.findByText("已保存");
+  fireEvent.blur(edit("/tmp/demo"));
+  await screen.findByRole("alert");
+  click(b.name);
+  await screen.findByText("已保存");
+  expect(screen.queryByRole("alert")).toBeNull();
+  click(a.name);
+  screen.getByDisplayValue("/tmp/demo");
+  click("重试保存");
+  await screen.findByText("已保存");
+  expect(service.SaveConfig.mock.calls).toEqual(
+    Array(2).fill([a.id, { version: 0, shell: "/tmp/demo" }]),
+  );
+});
+
+it("启动恢复侧栏显隐、宽度、展开、当前标签和每标签滚动位置，刷新不覆盖新布局", async () => {
+  service.List.mockResolvedValue([a, b]);
+  service.Layout.mockResolvedValue({
+    sidebarOpen: false,
+    sidebarWidth: 314,
+    selected: b.id,
+    views: [
+      {
+        id: b.id,
+        expanded: true,
+        active: "shell",
+        tabs: [
+          { target: "workspace", pinned: true, scrollTop: 123 },
+          { target: "shell", pinned: false, scrollTop: 42 },
+        ],
+      },
+    ],
+  });
+  render(<WorkspaceView />);
+  await screen.findByText("已保存");
+  screen.getByText(b.path);
+  expect(screen.queryByRole("button", { name: b.name })).toBeNull();
+  expect(screen.getByRole("tabpanel").scrollTop).toBe(42);
+  expect(service.SaveLayout).not.toHaveBeenCalled();
+  click("工作区");
+  screen.getByRole("button", { name: "收起 beta" });
+  fireEvent.scroll(screen.getByRole("tabpanel"), {
+    target: { scrollTop: 71.2 },
+  });
+  fireEvent.mouseDown(screen.getByRole("tab", { name: /工作区配置/ }), {
+    button: 0,
+  });
+  expect(screen.getByRole("tabpanel").scrollTop).toBe(123);
+  await act(async () => click("刷新工作区"));
+  expect(service.Layout).toHaveBeenCalledTimes(1);
+  expect(service.SaveLayout).toHaveBeenLastCalledWith({
+    sidebarOpen: true,
+    sidebarWidth: 314,
+    selected: b.id,
+    views: [
+      {
+        id: b.id,
+        expanded: true,
+        active: "workspace",
+        tabs: [
+          { target: "workspace", pinned: true, scrollTop: 123 },
+          { target: "shell", pinned: false, scrollTop: 71 },
+        ],
+      },
+    ],
+  });
+});
+
+it("布局写入失败后可按最新状态重试", async () => {
+  service.List.mockResolvedValue([a, b]);
+  service.SaveLayout.mockRejectedValueOnce(new Error("只读"));
+  render(<WorkspaceView />);
+  await screen.findByText("已保存");
+  click(b.name);
+  await screen.findByRole("alert");
+  await act(async () => click("重试"));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(service.SaveLayout).toHaveBeenLastCalledWith(
+    expect.objectContaining({ selected: b.id }),
+  );
+});
+
+it("不同工作区的配置读取乱序完成，迟到的响应留在原工作区", async () => {
+  service.List.mockResolvedValue([a, b]);
+  let finish: (config: Config) => void = () => {};
+  service.Config.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  ).mockResolvedValueOnce({ version: 8, shell: "/bin/sh" });
+  render(<WorkspaceView />);
+  await screen.findByText(a.path);
+  click(b.name);
+  await screen.findByDisplayValue("/bin/sh");
+  await act(async () => finish({ version: 4, shell: "/bin/zsh" }));
+  screen.getByDisplayValue("/bin/sh");
+  click(a.name);
+  screen.getByDisplayValue("/bin/zsh");
+});
+
+it("布局保存进行中连续操作只排队最后一个快照", async () => {
+  service.List.mockResolvedValue([a, b]);
+  let finish: () => void = () => {};
+  service.SaveLayout.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  render(<WorkspaceView />);
+  await screen.findByText("已保存");
+  await act(async () => click("展开 alpha"));
+  await act(async () => click("Shell 路径"));
+  await act(async () => click(b.name));
+  expect(service.SaveLayout).toHaveBeenCalledTimes(1);
+  await act(async () => finish());
+  expect(service.SaveLayout).toHaveBeenCalledTimes(2);
+  expect(service.SaveLayout).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      selected: b.id,
+      views: [
+        expect.objectContaining({ id: a.id, expanded: true, active: "shell" }),
+        expect.objectContaining({ id: b.id, active: "workspace" }),
+      ],
+    }),
+  );
+});
+
+it("移除后恢复剩余工作区的滚动位置，再次点击 Shell 仍定位区块", async () => {
+  service.List.mockResolvedValue([a, b]);
+  service.Remove.mockResolvedValue(undefined);
+  const scroll = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    configurable: true,
+    value: scroll,
+  });
+  try {
+    render(<WorkspaceView />);
+    await screen.findByText("已保存");
+    click(a.name);
+    fireEvent.scroll(screen.getByRole("tabpanel"), {
+      target: { scrollTop: 42 },
+    });
+    click(b.name);
+    click("移除引用");
+    click("确认移除");
+    await screen.findByText(a.path);
+    expect(screen.getByRole("tabpanel").scrollTop).toBe(42);
+    click("展开 alpha");
+    scroll.mockClear();
+    click("Shell 路径");
+    expect(scroll.mock.contexts).toContain(
+      document.querySelector('[data-config="shell"]'),
+    );
+  } finally {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  }
+});
+
+it("输入后立即退出先写入草稿，再应答桌面", async () => {
+  service.List.mockResolvedValue([a]);
+  render(<WorkspaceView />);
+  await screen.findByText("已保存");
+  edit("/bin/sh");
+  await act(async () => exit());
+  expect(service.SaveConfig).toHaveBeenCalledWith(a.id, {
+    version: 0,
+    shell: "/bin/sh",
+  });
+  expect(service.FinishFlush).toHaveBeenCalledWith("1", true);
+});
+
+it("退出等待在途写入并提交最后一次编辑，保存失败保留草稿且可重试", async () => {
+  service.List.mockResolvedValue([a]);
+  let finish: (c: Config) => void = () => {};
+  service.SaveConfig.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  ).mockRejectedValueOnce(new Error("磁盘只读"));
+  render(<WorkspaceView />);
+  await screen.findByText("已保存");
+  fireEvent.blur(edit("/bin/sh"));
+  edit("/bin/zsh");
+  await act(async () => exit());
+  expect(service.FinishFlush).not.toHaveBeenCalled();
+  await act(async () => finish({ version: 1, shell: "/bin/sh" }));
+  expect(service.SaveConfig).toHaveBeenLastCalledWith(a.id, {
+    version: 1,
+    shell: "/bin/zsh",
+  });
+  expect(service.FinishFlush).toHaveBeenCalledWith("1", false);
+  screen.getByDisplayValue("/bin/zsh");
+  screen.getByText(/退出已取消/);
+  await act(async () => exit("2"));
+  expect(service.FinishFlush).toHaveBeenLastCalledWith("2", true);
+});
+
+it("保存超时取消退出，迟到的结果不能确认原请求", async () => {
+  service.List.mockResolvedValue([a]);
+  let finish: (c: Config) => void = () => {};
+  service.SaveConfig.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  render(<WorkspaceView />);
+  await screen.findByText("已保存");
+  edit("/bin/sh");
+  await act(async () => exit());
+  act(() => handlers.get("workspace:flush-timeout")?.({ data: "1" }));
+  screen.getByText(/保存超时/);
+  expect(screen.getByRole("textbox").closest("[inert]")).toBeNull();
+  await act(async () => finish({ version: 1, shell: "/bin/sh" }));
+  expect(service.FinishFlush).not.toHaveBeenCalled();
+  await act(async () => exit("2"));
+  expect(service.FinishFlush).toHaveBeenCalledWith("2", true);
+});
+
+it("分隔线键盘调整按新比例持久化，隐藏时不覆盖宽度", async () => {
+  const width = vi
+    .spyOn(HTMLElement.prototype, "offsetWidth", "get")
+    .mockImplementation(function (this: HTMLElement) {
+      if (this.getAttribute("role") === "separator") return 1;
+      if (this.id === "sidebar") return 260;
+      if (this.id === "content") return 740;
+      return 1001;
+    });
+  const left = vi
+    .spyOn(HTMLElement.prototype, "offsetLeft", "get")
+    .mockImplementation(function (this: HTMLElement) {
+      if (this.getAttribute("role") === "separator") return 260;
+      if (this.id === "content") return 261;
+      return 0;
+    });
+  const rect = vi
+    .spyOn(Element.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(this.offsetLeft, 0, this.offsetWidth, 640);
+    });
+  const inner = vi
+    .spyOn(Element.prototype, "clientWidth", "get")
+    .mockReturnValue(1001);
+  try {
+    service.List.mockResolvedValue([a]);
+    render(<WorkspaceView />);
+    const separator = await screen.findByRole("separator");
+    fireEvent.keyDown(separator, { key: "ArrowRight", code: "ArrowRight" });
+    await act(async () => click("工作区"));
+    expect(
+      service.SaveLayout.mock.calls.at(-1)?.[0].sidebarWidth,
+    ).toBeGreaterThan(260);
+  } finally {
+    width.mockRestore();
+    inner.mockRestore();
+    left.mockRestore();
+    rect.mockRestore();
+  }
+});
+
+it.each([true, false])(
+  "退出时添加目录仍在进行，等待追加的布局写入后拒绝退出（末次成功 %s）",
+  async (success) => {
+    service.List.mockResolvedValue([a]);
+    let finishFirst: () => void = () => {};
+    let finishSecond: () => void = () => {};
+    let add: (workspace: Workspace) => void = () => {};
+    service.SaveLayout.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishFirst = resolve;
+        }),
+    ).mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          finishSecond = () =>
+            success ? resolve() : reject(new Error("磁盘只读"));
+        }),
+    );
+    service.Add.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          add = resolve;
+        }),
+    );
+    render(<WorkspaceView />);
+    await screen.findByText("已保存");
+    await act(async () => click("展开 alpha"));
+    click("添加工作区");
+    await act(async () => exit());
+    await act(async () => add(b));
+    screen.getByText(b.path);
+    await act(async () => finishFirst());
+    expect(service.SaveLayout).toHaveBeenLastCalledWith(
+      expect.objectContaining({ selected: b.id }),
+    );
+    expect(service.FinishFlush).not.toHaveBeenCalled();
+    await act(async () => finishSecond());
+    expect(service.FinishFlush).toHaveBeenCalledWith("1", false);
+    screen.getByText(success ? /退出时有目录操作/ : /布局未保存/);
+  },
+);
+
+it("退出保存时已打开的移除弹窗不能提交，退出取消后可继续操作", async () => {
+  service.List.mockResolvedValue([a]);
+  let fail: () => void = () => {};
+  service.SaveLayout.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        fail = () => reject(new Error("磁盘只读"));
+      }),
+  );
+  render(<WorkspaceView />);
+  await screen.findByText("已保存");
+  await act(async () => click("展开 alpha"));
+  click("移除引用");
+  await act(async () => exit());
+  const confirm = screen.getByRole("button", { name: "确认移除" });
+  expect(confirm.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(confirm);
+  expect(service.Remove).not.toHaveBeenCalled();
+  await act(async () => fail());
+  expect(service.FinishFlush).toHaveBeenCalledWith("1", false);
+  expect(confirm.hasAttribute("disabled")).toBe(false);
 });

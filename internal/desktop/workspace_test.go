@@ -32,7 +32,7 @@ func TestWorkspaceService(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		service := New(workspace.New(db), func() (string, error) { return selected, dialogErr })
+		service := New(workspace.New(db), func() (string, error) { return selected, dialogErr }, &QuitGuard{})
 		return db, service
 	}
 	db, s := open()

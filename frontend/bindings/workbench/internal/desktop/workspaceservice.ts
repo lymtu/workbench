@@ -13,8 +13,30 @@ export function Add(): $CancellablePromise<$models.Workspace | null> {
     return $Call.ByID(740260364);
 }
 
+export function Config(id: string): $CancellablePromise<$models.Config> {
+    return $Call.ByID(576871807, id);
+}
+
+/**
+ * FinishFlush 只接受当前退出请求，拒绝超时、重复或过期的确认。
+ */
+export function FinishFlush(id: string, success: boolean): $CancellablePromise<boolean> {
+    return $Call.ByID(3949833468, id, success);
+}
+
+export function Layout(): $CancellablePromise<$models.Layout> {
+    return $Call.ByID(3583882327);
+}
+
 export function List(): $CancellablePromise<$models.Workspace[] | null> {
     return $Call.ByID(1476266729);
+}
+
+/**
+ * Ready 在主窗口注册保存监听之后、允许编辑之前调用。
+ */
+export function Ready(): $CancellablePromise<void> {
+    return $Call.ByID(3712885340);
 }
 
 export function Relocate(id: string): $CancellablePromise<$models.Workspace | null> {
@@ -23,4 +45,12 @@ export function Relocate(id: string): $CancellablePromise<$models.Workspace | nu
 
 export function Remove(id: string): $CancellablePromise<void> {
     return $Call.ByID(3836689573, id);
+}
+
+export function SaveConfig(id: string, c: $models.Config): $CancellablePromise<$models.Config> {
+    return $Call.ByID(449041150, id, c);
+}
+
+export function SaveLayout(l: $models.Layout): $CancellablePromise<void> {
+    return $Call.ByID(1447663094, l);
 }

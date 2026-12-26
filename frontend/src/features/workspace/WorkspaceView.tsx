@@ -19,6 +19,7 @@ import { TerminalPanel } from "./TerminalPanel";
 import { ServiceRows } from "../service/ServiceControls";
 import { ServicePanel } from "../service/ServicePanel";
 import { useServices } from "../service/useServices";
+import { LogWarning } from "./LogSettings";
 import { Settings, useAppShell } from "./AppShell";
 import { viewFor, isTerminal, isService } from "./layout";
 import { useWorkspaces } from "./useWorkspaces";
@@ -307,6 +308,7 @@ export function WorkspaceView() {
                 refresh={refresh}
               />
               <div className="flex flex-col flex-1 overflow-auto">
+                <LogWarning disabled={busy || locked} />
                 {book?.statusError && (
                   <div role="alert" className="text-danger px-5 py-2">
                     {book.statusError}{" "}

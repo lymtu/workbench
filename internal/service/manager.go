@@ -41,11 +41,12 @@ type Change struct {
 }
 
 type Manager struct {
-	mu      sync.Mutex
-	entries map[Key]*entry
-	version uint64
-	notify  func(Change)
-	resolve func(context.Context, string, string) (workspace.Launch, error)
+	mu       sync.Mutex
+	entries  map[Key]*entry
+	version  uint64
+	notify   func(Change)
+	startLog func(Key) func([]byte)
+	resolve  func(context.Context, string, string) (workspace.Launch, error)
 }
 
 type entry struct {
@@ -71,8 +72,12 @@ type shutdown struct {
 	err  error
 }
 
-func New(resolve func(context.Context, string, string) (workspace.Launch, error), notify func(Change)) *Manager {
-	return &Manager{entries: map[Key]*entry{}, resolve: resolve, notify: notify}
+func New(
+	resolve func(context.Context, string, string) (workspace.Launch, error),
+	notify func(Change),
+	startLog func(Key) func([]byte),
+) *Manager {
+	return &Manager{entries: map[Key]*entry{}, resolve: resolve, notify: notify, startLog: startLog}
 }
 
 func (m *Manager) changed(key Key) {
@@ -160,9 +165,13 @@ func (m *Manager) launch(ctx context.Context, key Key, r *request) {
 		err = ctx.Err()
 	}
 	if err == nil {
+		var startLog func() func([]byte)
+		if cfg.SaveLogs && m.startLog != nil {
+			startLog = func() func([]byte) { return m.startLog(key) }
+		}
 		session, err = terminal.Start(terminal.Options{
 			Dir: cfg.Dir, Shell: cfg.Shell, Args: []string{"-c", cfg.Command}, Env: cfg.Env,
-			Previous: previous, IsService: true,
+			Previous: previous, IsService: true, StartLog: startLog,
 		})
 	}
 	m.mu.Lock()

@@ -80,8 +80,13 @@ PRAGMA user_version = 2;`)
 		}
 		fallthrough
 	case 3:
-		return migrateGroups(ctx, tx)
+		if err := migrateGroups(ctx, tx); err != nil {
+			return err
+		}
+		fallthrough
 	case 4:
+		return migrateLogs(ctx, tx)
+	case 5:
 		return nil
 	default:
 		return fmt.Errorf("不支持的数据库版本 %d", version)

@@ -4,6 +4,7 @@
 export type {
     Environment,
     Group,
+    LogLimits,
     Service,
     Services,
     Tab,

@@ -7,6 +7,7 @@ import {
   AlertDialogDescription,
 } from "../../components/ui/alert-dialog";
 import type { Editors } from "./useExitFlush";
+import { LogFields, useLogLimits } from "./LogSettings";
 import { useConfig } from "./useConfig";
 
 export function useAppShell(editors: Editors) {
@@ -17,7 +18,7 @@ export function useAppShell(editors: Editors) {
       editors.delete("app");
     };
   }, [editors, shell.flush]);
-  return shell;
+  return { ...shell, limits: useLogLimits(editors) };
 }
 type Props = {
   shell: ReturnType<typeof useAppShell>;
@@ -27,10 +28,13 @@ export function AppShell({ shell, disabled }: Props) {
   return (
     <details className="mt-4">
       <summary className="cursor-pointer text-muted">
-        应用设置 · 默认 Shell{" "}
-        {shell.error && <span className="text-danger">请检查配置</span>}
+        应用设置 · 默认 Shell 与服务日志{" "}
+        {(shell.error || shell.limits.error) && (
+          <span className="text-danger">请检查配置</span>
+        )}
       </summary>
       <ShellField shell={shell} disabled={disabled} />
+      <LogFields limits={shell.limits} disabled={disabled} />
     </details>
   );
 }
@@ -49,6 +53,7 @@ export function Settings({
           更改会自动保存。
         </AlertDialogDescription>
         <ShellField {...props} />
+        <LogFields limits={props.shell.limits} disabled={props.disabled} />
         <div className="mt-4 flex justify-end">
           <AlertDialogCancel disabled={props.disabled} className="button">
             完成

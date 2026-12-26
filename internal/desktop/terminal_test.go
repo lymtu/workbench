@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"workbench/internal/store"
+	"workbench/internal/workbench"
 	"workbench/internal/workspace"
 )
 
@@ -21,10 +22,12 @@ const testTarget = "terminal:dd66c584-298a-44ba-b955-ac39925f17fe"
 
 type harness struct {
 	*WorkspaceService
-	accept   bool
-	prompts  int
-	requests chan string
-	quit     chan struct{}
+	dataDir      string
+	writeWarning chan error
+	accept       bool
+	prompts      int
+	requests     chan string
+	quit         chan struct{}
 }
 
 func newHarness(t *testing.T) *harness {
@@ -36,12 +39,23 @@ func newHarness(t *testing.T) *harness {
 	if err := os.WriteFile(filepath.Join(dir, ".zshrc"), []byte("PS1='ready> '\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	db, err := store.Open(t.Context(), t.TempDir())
+	dataDir := t.TempDir()
+	db, err := store.Open(t.Context(), dataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 	h := &harness{requests: make(chan string, 1), quit: make(chan struct{}, 1)}
+	h.dataDir = dataDir
+	h.writeWarning = make(chan error, 8)
+	logs, err := workbench.OpenLogs(t.Context(), db, workbench.LogOptions{
+		DataDir:      dataDir,
+		WriteWarning: func(err error) { h.writeWarning <- err },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(logs.Close)
 	guard := NewQuitGuard(
 		func(id string) { h.requests <- id },
 		func(string) { t.Error("quit timed out") },
@@ -52,7 +66,7 @@ func newHarness(t *testing.T) *harness {
 		nil,
 		guard,
 		func(context.Context, Prompt) bool { h.prompts++; return h.accept },
-		Notifications{},
+		Options{Logs: logs},
 	)
 	if err := h.Ready(t.Context()); err != nil {
 		t.Fatal(err)

@@ -21,7 +21,7 @@ import (
 type Launch struct {
 	Dir, Shell, Command      string
 	Env, Warnings            []string
-	AutoRestart              bool
+	AutoRestart, SaveLogs    bool
 	MaxRetries, RetrySeconds int
 }
 
@@ -94,7 +94,7 @@ func (r *Registry) ResolveService(ctx context.Context, id, serviceID string) (La
 	}
 	return Launch{
 		Dir: dir, Shell: shell, Command: svc.Command,
-		Env: values, Warnings: env.warnings,
+		Env: values, Warnings: env.warnings, SaveLogs: svc.SaveLogs,
 		AutoRestart: svc.AutoRestart, MaxRetries: svc.MaxRetries, RetrySeconds: svc.RetrySeconds,
 	}, nil
 }

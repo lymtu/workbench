@@ -24,6 +24,8 @@ type Options struct {
 	Env       []string
 	Previous  *Session
 	IsService bool
+	// StartLog 仅在服务进程启动成功后调用。返回的回调须在返回前复制数据，不等待磁盘。
+	StartLog func() func([]byte)
 }
 
 type Session struct {
@@ -85,7 +87,11 @@ func Start(opts Options) (*Session, error) {
 		s.output.append([]byte(s.restartSeparator(prev.runStart)))
 		s.runStart = s.output.end
 	}
-	go s.run(cmd)
+	var record func([]byte)
+	if opts.IsService && opts.StartLog != nil {
+		record = opts.StartLog()
+	}
+	go s.run(cmd, record)
 	return s, nil
 }
 
@@ -181,10 +187,10 @@ func (s *Session) Stop(ctx context.Context) error {
 	}
 }
 
-func (s *Session) run(cmd *exec.Cmd) {
+func (s *Session) run(cmd *exec.Cmd, record func([]byte)) {
 	drained := make(chan error, 1)
 	finished := make(chan struct{})
-	go func() { drained <- s.drain(finished) }()
+	go func() { drained <- s.drain(finished, record) }()
 	exited := make(chan struct{})
 	go func() {
 		err := cmd.Wait()
@@ -207,7 +213,7 @@ func (s *Session) run(cmd *exec.Cmd) {
 	s.output.finish(readErr)
 }
 
-func (s *Session) drain(finished <-chan struct{}) error {
+func (s *Session) drain(finished <-chan struct{}, record func([]byte)) error {
 	fd := int(s.master.Fd())
 	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
 	var buf [packetSize]byte
@@ -215,6 +221,9 @@ func (s *Session) drain(finished <-chan struct{}) error {
 		n, err := unix.Read(fd, buf[:])
 		if n > 0 {
 			s.output.append(buf[:n])
+			if record != nil {
+				record(buf[:n])
+			}
 			continue
 		}
 		switch err {

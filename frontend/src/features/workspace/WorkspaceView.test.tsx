@@ -12,7 +12,10 @@ import type {
   Config,
   Layout,
 } from "../../../bindings/workbench/internal/desktop";
-import type { Services } from "../../../bindings/workbench/internal/store";
+import type {
+  Services,
+  LogLimits,
+} from "../../../bindings/workbench/internal/store";
 import type {
   Snapshot,
   MemberResult,
@@ -20,6 +23,11 @@ import type {
 import { WorkspaceView } from "./WorkspaceView";
 
 const service = vi.hoisted(() => ({
+  LogLimits: vi.fn<() => Promise<LogLimits>>(),
+  SaveLogLimits: vi.fn<(value: LogLimits) => Promise<LogLimits>>(),
+  LogWarning: vi.fn<() => Promise<string>>(),
+  RetryLogCleanup: vi.fn<() => Promise<string>>(),
+  ServiceLog: vi.fn<(workspace: string, id: string) => Promise<string>>(),
   AppShell: vi.fn<() => Promise<Config>>(),
   SaveAppShell: vi.fn<(c: Config) => Promise<Config>>(),
   Services: vi.fn<(id: string) => Promise<Services>>(),
@@ -72,6 +80,12 @@ function exit(data = "1") {
   handlers.get("workspace:flush")?.({ data });
 }
 beforeEach(() => {
+  service.LogLimits.mockResolvedValue({ version: 0, days: 7, maxMB: 100 });
+  service.SaveLogLimits.mockImplementation(async (c) => ({
+    ...c,
+    version: c.version + 1,
+  }));
+  service.LogWarning.mockResolvedValue("");
   service.AppShell.mockResolvedValue({ version: 0, shell: "" });
   service.Services.mockResolvedValue({
     version: 0,
@@ -1322,4 +1336,166 @@ it("从简览切换工作区时不沿用原工作区的定位请求", async () =
   await act(async () => handlers.get("desktop:open")?.({ data: b.id }));
   screen.getByText(b.path);
   expect(screen.getByRole("tabpanel").scrollTop).toBe(123);
+});
+
+it("服务日志默认关闭，提示回显风险，保存失败可重试且不启动服务", async () => {
+  service.List.mockResolvedValue([a]);
+  service.Services.mockResolvedValue({
+    version: 0,
+    environment,
+    groups: [],
+    services: [definition],
+  });
+  service.SaveServices.mockRejectedValueOnce(
+    new Error("无法写入"),
+  ).mockImplementation(async (_, c) => ({ ...c, version: c.version + 1 }));
+  render(<WorkspaceView />);
+  fireEvent.click(await screen.findByText("高级配置"));
+  const field = screen.getByLabelText("保存服务日志");
+  expect(field.matches(":checked")).toBe(false);
+  screen.getByText(/终端回显可能包含密码/);
+  fireEvent.click(field);
+  await act(async () => fireEvent.blur(field));
+  await screen.findByText(/无法写入/);
+  expect(field.matches(":checked")).toBe(true);
+  await act(async () => click("重试保存"));
+  expect(service.SaveServices).toHaveBeenLastCalledWith(
+    a.id,
+    expect.objectContaining({ services: [{ ...definition, saveLogs: true }] }),
+  );
+  expect(service.StartService).not.toHaveBeenCalled();
+});
+
+it("历史日志仅按需展示纯文本，切换工作区忽略旧读取，失败可重试", async () => {
+  service.List.mockResolvedValue([a, b]);
+  service.Services.mockResolvedValue({
+    version: 0,
+    environment,
+    groups: [],
+    services: [definition],
+  });
+  let finish: (value: string) => void = () => {};
+  service.ServiceLog.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  )
+    .mockRejectedValueOnce(new Error("日志不可读"))
+    .mockResolvedValueOnce("<b>服务输出</b>");
+  render(<WorkspaceView />);
+  fireEvent.click(await screen.findByText("高级配置"));
+  expect(service.ServiceLog).not.toHaveBeenCalled();
+  click("查看历史日志");
+  expect(service.ServiceLog).toHaveBeenCalledWith(a.id, serviceID);
+  click(b.name);
+  fireEvent.click(await screen.findByText("高级配置"));
+  click("查看历史日志");
+  await screen.findByText(/日志不可读/);
+  await act(async () => click("重试读取日志"));
+  expect(service.ServiceLog).toHaveBeenLastCalledWith(b.id, serviceID);
+  await act(async () => finish("旧工作区内容"));
+  expect(screen.queryByText("旧工作区内容")).toBeNull();
+  expect(screen.getByLabelText("历史日志").textContent).toBe("<b>服务输出</b>");
+  click("收起日志");
+  expect(screen.queryByLabelText("历史日志")).toBeNull();
+});
+
+it("应用日志限制共用草稿，拒绝非法值，退出保存失败保留编辑并按版本重试", async () => {
+  service.List.mockResolvedValue([a]);
+  service.SaveLogLimits.mockRejectedValueOnce(new Error("无法保存策略"));
+  render(<WorkspaceView />);
+  await screen.findByText(a.path);
+  fireEvent.click(screen.getByText(/应用设置 · 默认 Shell/));
+  const days = screen.getByLabelText("保留天数");
+  screen.getByDisplayValue("7");
+  screen.getByDisplayValue("100");
+  fireEvent.change(days, { target: { value: "3651" } });
+  await act(async () => exit());
+  expect(service.FinishFlush).toHaveBeenCalledWith("1", false);
+  expect(service.SaveLogLimits).not.toHaveBeenCalled();
+  fireEvent.change(days, { target: { value: "14" } });
+  await act(async () => handlers.get("desktop:settings")?.({ data: null }));
+  const modal = screen.getByRole("alertdialog");
+  expect(modal.querySelector('input[value="14"]')).not.toBeNull();
+  fireEvent.change(
+    screen.getByRole("spinbutton", { name: "单服务容量（MB）" }),
+    { target: { value: "120" } },
+  );
+  await act(async () => exit("2"));
+  expect(service.FinishFlush).toHaveBeenCalledWith("2", false);
+  expect(modal.textContent).toContain("无法保存策略");
+  await act(async () => click("重试日志设置"));
+  expect(service.SaveLogLimits).toHaveBeenLastCalledWith({
+    days: 14,
+    maxMB: 120,
+    version: 0,
+  });
+  click("完成");
+  fireEvent.change(days, { target: { value: "20" } });
+  await act(async () => handlers.get("desktop:hide")?.({ data: null }));
+  expect(service.SaveLogLimits).toHaveBeenLastCalledWith({
+    days: 20,
+    maxMB: 120,
+    version: 1,
+  });
+});
+
+it("无工作区时仍提示待清理，迟到的初始化不能覆盖事件，重试失败后可再次清理", async () => {
+  service.List.mockResolvedValue([]);
+  let finish: (v: string) => void = () => {};
+  service.LogWarning.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  service.RetryLogCleanup.mockRejectedValueOnce(
+    new Error("清理失败"),
+  ).mockResolvedValueOnce("");
+  render(<WorkspaceView />);
+  await screen.findByText("选择目录");
+  await act(async () =>
+    handlers.get("logs:warning")?.({ data: "有旧日志待清理" }),
+  );
+  await act(async () => finish(""));
+  screen.getByText(/有旧日志待清理/);
+  click("重试日志清理");
+  await screen.findByText(/清理失败/);
+  await act(async () => click("重试日志清理"));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("日志限制输入停顿不会触发清理，失焦或关闭设置保存完整数值", async () => {
+  service.List.mockResolvedValue([]);
+  render(<WorkspaceView />);
+  await screen.findByText("选择目录");
+  await act(async () => handlers.get("desktop:settings")?.({ data: null }));
+  const days = screen.getByLabelText("保留天数");
+  vi.useFakeTimers();
+  try {
+    fireEvent.change(days, { target: { value: "1" } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(service.SaveLogLimits).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+  fireEvent.change(days, { target: { value: "14" } });
+  await act(async () => fireEvent.blur(days));
+  expect(service.SaveLogLimits).toHaveBeenCalledWith({
+    version: 0,
+    days: 14,
+    maxMB: 100,
+  });
+  fireEvent.change(screen.getByLabelText("单服务容量（MB）"), {
+    target: { value: "150" },
+  });
+  await act(async () => click("完成"));
+  expect(service.SaveLogLimits).toHaveBeenLastCalledWith({
+    version: 1,
+    days: 14,
+    maxMB: 150,
+  });
 });

@@ -11,13 +11,15 @@ import (
 	"workbench/internal/workspace"
 )
 
-type Notifications struct {
+type Options struct {
+	Logs    *workbench.Logs
 	Windows *Windows
 	Changed func(service.Change)
 	Warning func(error)
 }
 
 type WorkspaceService struct {
+	logs            *workbench.Logs
 	windows         *Windows
 	reads           atomic.Uint64
 	warning         func(error)
@@ -33,16 +35,17 @@ func New(
 	chooseDirectory func() (string, error),
 	guard *QuitGuard,
 	confirm func(context.Context, Prompt) bool,
-	notifications Notifications,
+	options Options,
 ) *WorkspaceService {
 	return &WorkspaceService{
 		registry:        registry,
-		windows:         notifications.Windows,
+		windows:         options.Windows,
 		chooseDirectory: chooseDirectory,
 		guard:           guard,
-		sessions:        workbench.NewSessions(registry, notifications.Changed),
+		sessions:        workbench.NewSessions(registry, options.Changed, options.Logs),
+		logs:            options.Logs,
 		confirm:         confirm,
-		warning:         notifications.Warning,
+		warning:         options.Warning,
 	}
 }
 

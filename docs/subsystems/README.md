@@ -12,6 +12,7 @@
 | [服务运行](service-runtime.md) | 服务启停、重试、终端输出和进程清理 |
 | [服务界面](service-ui.md) | 配置编辑、运行状态、服务操作和终端标签 |
 | [服务组](service-groups.md) | 成员引用、批量启停、共享实例和部分失败 |
+| [服务日志](logstore.md) | 输出保存、历史读取、保留限制和日志清理 |
 | [终端会话](terminal.md) | macOS 伪终端、输入输出缓冲与进程回收 |
 | [终端通信](terminal-bridge.md) | 终端会话与工作区关联、Wails 字节流及关闭确认 |
 | [终端界面](terminal-ui.md) | 终端标签、键盘输入、尺寸同步与显示恢复 |

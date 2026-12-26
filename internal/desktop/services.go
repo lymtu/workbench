@@ -38,6 +38,9 @@ func (s *WorkspaceService) SaveServices(ctx context.Context, id string, c store.
 
 // 已提交的删除或保存不能因钥匙串清理失败而重放。
 func (s *WorkspaceService) cleanup(ctx context.Context) {
+	if s.logs != nil {
+		s.logs.Cleanup(context.WithoutCancel(ctx), false)
+	}
 	if err := s.registry.CleanupSecrets(ctx); err != nil && s.warning != nil {
 		s.warning(err)
 	}

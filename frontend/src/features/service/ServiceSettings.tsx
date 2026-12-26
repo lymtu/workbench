@@ -1,3 +1,4 @@
+import { ServiceLog } from "./ServiceLog";
 import { GroupSettings } from "./GroupSettings";
 import { useState, useEffect } from "react";
 import { FolderOpen, Plus, Terminal, Trash2 } from "lucide-react";
@@ -103,7 +104,7 @@ function ServiceFields({
               删除服务？
             </AlertDialogTitle>
             <AlertDialogDescription className="my-4 text-muted break-all">
-              将移除服务配置、组内引用和关联的敏感值，保留项目文件。
+              将移除服务配置、组内引用、关联的敏感值和工作台保存的服务日志，保留项目文件。
               <span className="font-mono block mt-2">{s.command}</span>
             </AlertDialogDescription>
             <div className="flex justify-end gap-2">
@@ -222,6 +223,21 @@ function ServiceFields({
                 </label>
               </>
             )}
+          </div>
+          <div className="border-t pt-3 space-y-2">
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={s.saveLogs}
+                onChange={(e) => change({ saveLogs: e.target.checked })}
+                aria-describedby={"logs-" + s.key}
+              />
+              保存服务日志
+            </label>
+            <p className="text-xs text-muted" id={"logs-" + s.key}>
+              下次启动生效。程序输出和终端回显可能包含密码、密钥等敏感信息，开启后会以明文保存到本机。关闭后已有日志仍按应用设置清理。
+            </p>
+            {s.id && <ServiceLog key={s.id} workspace={book.id} id={s.id} />}
           </div>
         </div>
       </details>

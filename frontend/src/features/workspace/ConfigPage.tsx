@@ -75,7 +75,7 @@ function RemoveReference({
               ))}
             </span>
           )}
-          工作台将清除该工作区的配置。目录及其中的文件会保留。
+          工作台将清除该工作区的配置和工作台保存的服务日志。目录及其中的文件会保留。
         </AlertDialogDescription>
         <div className="flex justify-end gap-2">
           <AlertDialogCancel className="button">取消</AlertDialogCancel>

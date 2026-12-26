@@ -77,7 +77,7 @@ func TestTraySnapshot(t *testing.T) {
 
 func TestFlushRequiresMainWindow(t *testing.T) {
 	requests := make(chan string, 1)
-	s := New(nil, nil, NewQuitGuard(func(id string) { requests <- id }, func(string) {}, func() {}), nil, Notifications{
+	s := New(nil, nil, NewQuitGuard(func(id string) { requests <- id }, func(string) {}, func() {}), nil, Options{
 		Windows: &Windows{Main: &application.WebviewWindow{}, Panel: &application.WebviewWindow{}},
 	})
 	mainCtx := context.WithValue(t.Context(), application.WindowKey, s.windows.Main)

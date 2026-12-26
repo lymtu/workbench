@@ -37,7 +37,7 @@ func TestStopFailureAllowsRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := NewSessions(registry, nil)
+	s := NewSessions(registry, nil, nil)
 	process := &failingSession{done: make(chan struct{}), err: errors.New("cannot verify")}
 	s.tabs[tab{workspace: entry.ID, target: "test"}] = process
 	ids := []string{process.ID()}

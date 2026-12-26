@@ -24,7 +24,7 @@ func TestConcurrentGroupLaunch(t *testing.T) {
 		case <-ctx.Done():
 		}
 		return workspace.Launch{}, denied
-	}, nil)
+	}, nil, nil)
 	a := store.Group{ID: "a", ServiceIDs: []string{"shared"}}
 	b := store.Group{ID: "b", ServiceIDs: []string{"shared"}}
 	first := m.StartGroup(ctx, "w", a)
@@ -52,7 +52,8 @@ func TestGroupRetryCancellation(t *testing.T) {
 		AutoRestart: true, MaxRetries: 1, RetrySeconds: 60,
 	}
 	changes := make(chan Change, 10)
-	m := New(func(context.Context, string, string) (workspace.Launch, error) { return cfg, nil }, func(c Change) { changes <- c })
+	resolve := func(context.Context, string, string) (workspace.Launch, error) { return cfg, nil }
+	m := New(resolve, func(c Change) { changes <- c }, nil)
 	defer m.Stop(ctx, Key{WorkspaceID: "w", ID: "shared"})
 	a := store.Group{ID: "a", ServiceIDs: []string{"shared"}}
 	b := store.Group{ID: "b", ServiceIDs: []string{"shared"}}

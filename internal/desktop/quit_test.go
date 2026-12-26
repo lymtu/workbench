@@ -20,7 +20,7 @@ func TestQuitGuard(t *testing.T) {
 		nil,
 		guard,
 		nil,
-		Notifications{},
+		Options{},
 	)
 	finish := func(id string, success bool) bool {
 		t.Helper()

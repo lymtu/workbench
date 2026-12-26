@@ -44,11 +44,15 @@ type Sessions struct {
 	tabs       map[tab]Session
 }
 
-func NewSessions(registry *workspace.Registry, notify func(service.Change)) *Sessions {
+func NewSessions(registry *workspace.Registry, notify func(service.Change), logs *Logs) *Sessions {
+	var startLog func(service.Key) func([]byte)
+	if logs != nil {
+		startLog = logs.start
+	}
 	return &Sessions{
 		registry: registry,
 		tabs:     map[tab]Session{},
-		services: service.New(registry.ResolveService, notify),
+		services: service.New(registry.ResolveService, notify, startLog),
 		saving:   map[string]bool{},
 	}
 }

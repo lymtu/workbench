@@ -12,6 +12,12 @@ export interface Group {
     "serviceIds": string[] | null;
 }
 
+export interface LogLimits {
+    "version": number;
+    "days": number;
+    "maxMB": number;
+}
+
 export interface Service {
     "id": string;
     "command": string;

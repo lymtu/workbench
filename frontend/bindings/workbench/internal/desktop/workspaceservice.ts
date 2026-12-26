@@ -51,6 +51,14 @@ export function List(): $CancellablePromise<$models.Workspace[] | null> {
     return $Call.ByID(1476266729);
 }
 
+export function LogLimits(): $CancellablePromise<store$0.LogLimits> {
+    return $Call.ByID(2296449969);
+}
+
+export function LogWarning(): $CancellablePromise<string> {
+    return $Call.ByID(130518555);
+}
+
 export function OpenTerminal(id: string, target: string): $CancellablePromise<$models.Terminal> {
     return $Call.ByID(1328556965, id, target);
 }
@@ -86,6 +94,10 @@ export function RestartService(id: string, serviceID: string): $CancellablePromi
     return $Call.ByID(458001495, id, serviceID);
 }
 
+export function RetryLogCleanup(): $CancellablePromise<string> {
+    return $Call.ByID(921901083);
+}
+
 export function SaveAppShell(c: $models.Config): $CancellablePromise<$models.Config> {
     return $Call.ByID(1289425167, c);
 }
@@ -98,8 +110,16 @@ export function SaveLayout(l: $models.Layout): $CancellablePromise<void> {
     return $Call.ByID(1447663094, l);
 }
 
+export function SaveLogLimits(c: store$0.LogLimits): $CancellablePromise<store$0.LogLimits> {
+    return $Call.ByID(2982924870, c);
+}
+
 export function SaveServices(id: string, c: store$0.Services): $CancellablePromise<store$0.Services> {
     return $Call.ByID(3264641584, id, c);
+}
+
+export function ServiceLog(id: string, serviceID: string): $CancellablePromise<string> {
+    return $Call.ByID(488151470, id, serviceID);
 }
 
 export function ServiceStates(id: string): $CancellablePromise<service$0.Snapshot> {

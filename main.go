@@ -15,6 +15,7 @@ import (
 	"workbench/internal/desktop"
 	"workbench/internal/service"
 	"workbench/internal/store"
+	"workbench/internal/workbench"
 	"workbench/internal/workspace"
 )
 
@@ -47,17 +48,30 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("查找应用数据目录失败: %w", err)
 	}
-	db, err := store.Open(context.Background(), filepath.Join(dir, "Workbench"))
+	dataDir := filepath.Join(dir, "Workbench")
+	db, err := store.Open(context.Background(), dataDir)
 	if err != nil {
 		return err
 	}
-	closeDB := sync.OnceFunc(func() {
+	logs, err := workbench.OpenLogs(context.Background(), db, workbench.LogOptions{
+		DataDir: dataDir,
+		WriteWarning: func(err error) {
+			app.Dialog.Warning().SetTitle("服务日志未完整保存").SetMessage(err.Error()).Show()
+		},
+		CleanupChanged: func(warning string) { app.Event.Emit("logs:warning", warning) },
+	})
+	if err != nil {
+		db.Close()
+		return err
+	}
+	closeResources := sync.OnceFunc(func() {
+		logs.Close()
 		if err := db.Close(); err != nil {
 			log.Printf("关闭数据库失败: %v", err)
 		}
 	})
-	defer closeDB()
-	app.OnShutdown(closeDB)
+	defer closeResources()
+	app.OnShutdown(closeResources)
 	windows = desktop.NewWindows(app)
 	window := windows.Main
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
@@ -96,7 +110,8 @@ func run() error {
 		chooseDirectory,
 		guard,
 		confirm,
-		desktop.Notifications{
+		desktop.Options{
+			Logs:    logs,
 			Windows: windows,
 			Changed: func(c service.Change) { app.Event.Emit("service:changed", c) },
 			Warning: warning,

@@ -4,6 +4,12 @@
 
 [配置校验](../../internal/workspace/services.go) 要求启动命令非空。启用自动重启时，重试次数为 1–100，间隔为 1–86400 秒。工作目录留空时取工作区根目录，也可填写绝对路径或相对根目录的路径。保存时检查目录并解析符号链接，真实路径在工作区内时保存相对路径。启动时重新解析并检查目录。
 
+## 日志设置
+
+服务的 `saveLogs` 默认关闭，修改在下次启动时生效。程序回显的密钥等敏感信息也可能进入[服务日志](service-runtime.md#可选日志)。
+
+`LogLimits()` 与 `SaveLogLimits(config)` 管理全局日志设置，使用独立的配置版本。默认保留 7 天，每个服务最多占用 100 MB。可设 1–3650 天和 1–10240 MB。保存后立即应用新限制并清理历史，清理失败时设置仍然生效，另行报告[清理警告](workspace.md)。
+
 ## 启动参数
 
 [ResolveService](../../internal/workspace/launch.go) 按服务、工作区、应用的顺序选用首个非空 Shell。均为空时取工作台进程的 `SHELL`，缺省为 `/bin/zsh`。显式指定的 Shell 必须是绝对路径且可执行。`AppShell()` 与 `SaveAppShell(config)` 管理应用默认 Shell，使用独立的配置版本。

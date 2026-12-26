@@ -143,7 +143,11 @@ export function reconcile(current: Draft, sent: Draft, saved: Draft): Draft {
         g.serviceIds.some((id, j) => id !== saved.groups[i].serviceIds[j]),
     ) ||
     saved.services.length !== sent.services.length ||
-    sent.services.some((s, i) => s.id && s.id !== saved.services[i].id)
+    sent.services.some(
+      (s, i) =>
+        (s.id && s.id !== saved.services[i].id) ||
+        s.saveLogs !== saved.services[i].saveLogs,
+    )
   )
     throw new Error("保存结果无效");
   return {

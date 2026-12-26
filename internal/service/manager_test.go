@@ -22,7 +22,7 @@ func TestStartCancellation(t *testing.T) {
 		}
 		<-ctx.Done()
 		return workspace.Launch{}, ctx.Err()
-	}, func(c Change) { events <- c })
+	}, func(c Change) { events <- c }, nil)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	pending := m.Start(ctx, key, false)
@@ -77,7 +77,7 @@ func TestRetry(t *testing.T) {
 			m := New(func(context.Context, string, string) (workspace.Launch, error) {
 				attempts.Add(1)
 				return cfg, nil
-			}, nil)
+			}, nil, nil)
 			t.Cleanup(func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
@@ -137,7 +137,7 @@ func TestLaunchFailure(t *testing.T) {
 	denied := errors.New("请重新授权 TOKEN")
 	m := New(func(context.Context, string, string) (workspace.Launch, error) {
 		return workspace.Launch{}, denied
-	}, nil)
+	}, nil, nil)
 	if err := <-m.Start(t.Context(), key, false); !errors.Is(err, denied) {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestStopCancelsQueuedRestart(t *testing.T) {
 		case <-ctx.Done():
 		}
 		return workspace.Launch{}, launch.Err()
-	}, nil)
+	}, nil, nil)
 	initial := m.Start(ctx, key, false)
 	restart := m.Start(ctx, key, true)
 	if state := m.Snapshot(key.WorkspaceID).States[0]; state.Status != "stopping" {
@@ -203,7 +203,7 @@ func TestLaunchFailureAfterNormalExit(t *testing.T) {
 			return cfg, nil
 		}
 		return workspace.Launch{}, denied
-	}, func(c Change) { events <- c })
+	}, func(c Change) { events <- c }, nil)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	defer m.Stop(ctx, key)

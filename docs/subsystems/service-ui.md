@@ -4,11 +4,17 @@
 
 ## 配置与保存
 
-「应用设置 · 默认 Shell」在各工作区共用[同一份草稿](../../frontend/src/features/workspace/AppShell.tsx)。留空时读取工作台进程的 `SHELL`，该变量为空时使用 `/bin/zsh`。工作区和服务可以逐级覆盖。
+「应用设置 · 默认 Shell 与服务日志」在各工作区共用[同一份草稿](../../frontend/src/features/workspace/AppShell.tsx)。留空时读取工作台进程的 `SHELL`，该变量为空时使用 `/bin/zsh`。工作区和服务可以逐级覆盖。
 
 [环境变量编辑器](../../frontend/src/features/service/EnvironmentFields.tsx)按添加顺序列出文件，工作区文件相对于工作区根目录，服务文件相对于服务工作目录。普通变量明文保存。填写敏感值时应先选择「敏感变量」或勾选「敏感」。密码框在失焦时提交，避免输入中途清空。写入成功后只显示已设置提示。修改敏感变量名后需重新填写值。
 
 [工作区服务编辑器](../../frontend/src/features/service/useServices.ts)按工作区隔离，服务、服务组和两级环境配置共用版本及保存队列。有效编辑停止 400 毫秒或输入框失焦时自动提交。保存期间可继续输入，[回填逻辑](../../frontend/src/features/service/configuration.ts)按本地标识关联新服务和服务组 ID，保留之后修改的字段。失败时保留草稿，可重试保存或放弃本工作区尚未保存的服务及环境修改。启动及重启前等待应用、工作区 Shell 和服务配置保存，单独停止服务无需等待。
+
+## 服务日志
+
+高级配置中的「保存服务日志」默认关闭，修改随服务配置保存，下次启动生效。界面提示程序输出及终端回显可能把密码、密钥等敏感信息以明文写入本机。关闭保存后已有日志仍受[应用保留限制](workspace-ui.md#配置草稿)约束。删除服务时确认框同时说明会清理工作台保存的服务日志。
+
+已保存的服务可在高级配置中点击[查看历史日志](../../frontend/src/features/service/ServiceLog.tsx)，按工作区和服务 ID 读取最近最多 256 KiB 的输出。界面将结果作为纯文本展示，滚动到末尾，支持手动刷新、收起和读取失败后重试。切换工作区时卸载原查看器，旧请求不会覆盖新工作区内容。
 
 ## 服务组
 
@@ -26,4 +32,4 @@
 
 ## 验证
 
-运行 `npm --prefix frontend test` 和 `npm --prefix frontend run build`。[组件测试](../../frontend/src/features/workspace/WorkspaceView.test.tsx)模拟桌面绑定，覆盖跨工作区操作、服务标签恢复、状态校准、草稿合并、敏感值写入与失败、删除后标签清理、服务组部分失败与补启、成员修改和组标签恢复。真实钥匙串授权、终端交互和重试计时需要配合桌面端验证。
+运行 `npm --prefix frontend test` 和 `npm --prefix frontend run build`。[组件测试](../../frontend/src/features/workspace/WorkspaceView.test.tsx)模拟桌面绑定，覆盖跨工作区操作、服务标签恢复、状态校准、草稿合并、敏感值写入与失败、日志开关保存失败与重试、历史日志文本展示与工作区切换、删除后标签清理、服务组部分失败与补启、成员修改和组标签恢复。真实钥匙串授权、终端交互和重试计时需要配合桌面端验证。

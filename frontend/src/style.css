@@ -164,3 +164,14 @@
   background: linear-gradient(#ad9fff, #8474e9);
   box-shadow: inset 0 1px #ffffff70;
 }
+@layer components {
+  .field {
+    @apply min-w-0 w-full font-mono bg-panel border rounded-md px-3 py-2 focus:outline-accent;
+  }
+  input[type="checkbox"] {
+    @apply accent-accent;
+  }
+  fieldset:disabled button {
+    @apply cursor-default;
+  }
+}

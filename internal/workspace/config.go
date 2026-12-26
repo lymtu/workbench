@@ -37,28 +37,52 @@ func (r *Registry) Shell(ctx context.Context, id string) (dir, shell string, err
 		if err != nil {
 			return "", "", err
 		}
+		if cfg.Shell == "" {
+			cfg, err = r.AppShell(ctx)
+			if err != nil {
+				return "", "", err
+			}
+		}
 		return ref.Path, cfg.Shell, nil
 	}
 	return "", "", errors.New("工作区不存在")
 }
 
 func (r *Registry) SaveConfig(ctx context.Context, id string, c store.Config) (store.Config, error) {
-	if c.Shell != "" {
-		if !filepath.IsAbs(c.Shell) {
-			return store.Config{}, errors.New("请输入 Shell 的绝对路径")
-		}
-		info, err := os.Stat(c.Shell)
-		if err != nil {
-			return store.Config{}, fmt.Errorf("检查 Shell 路径失败: %w", err)
-		}
-		if !info.Mode().IsRegular() {
-			return store.Config{}, errors.New("Shell 必须是可执行的普通文件")
-		}
-		if _, err := exec.LookPath(c.Shell); err != nil {
-			return store.Config{}, fmt.Errorf("Shell 不可执行: %w", err)
-		}
+	if err := validateShell(c.Shell); err != nil {
+		return store.Config{}, err
 	}
 	return r.store.SaveConfig(ctx, id, c)
+}
+
+func (r *Registry) AppShell(ctx context.Context) (store.Config, error) {
+	return r.store.AppShell(ctx)
+}
+
+func (r *Registry) SaveAppShell(ctx context.Context, c store.Config) (store.Config, error) {
+	if err := validateShell(c.Shell); err != nil {
+		return store.Config{}, err
+	}
+	return r.store.SaveAppShell(ctx, c)
+}
+
+func validateShell(shell string) error {
+	if shell != "" {
+		if !filepath.IsAbs(shell) {
+			return errors.New("请输入 Shell 的绝对路径")
+		}
+		info, err := os.Stat(shell)
+		if err != nil {
+			return fmt.Errorf("检查 Shell 路径失败: %w", err)
+		}
+		if !info.Mode().IsRegular() {
+			return errors.New("Shell 必须是可执行的普通文件")
+		}
+		if _, err := exec.LookPath(shell); err != nil {
+			return fmt.Errorf("Shell 不可执行: %w", err)
+		}
+	}
+	return nil
 }
 
 func (r *Registry) Layout(ctx context.Context) (store.Layout, error) {
@@ -106,8 +130,10 @@ func validateView(v store.View) error {
 	targets := map[string]bool{}
 	var hasPreview bool
 	for _, tab := range v.Tabs {
-		if tab.Target != "workspace" && tab.Target != "shell" {
-			if !tab.IsPinned || !IsTerminalTarget(tab.Target) {
+		isConfig := tab.Target == "workspace" || tab.Target == "shell" || validTarget(tab.Target, "config:")
+		if !isConfig {
+			isSession := IsTerminalTarget(tab.Target) || validTarget(tab.Target, "service:")
+			if !tab.IsPinned || !isSession {
 				return errors.New("无效的标签")
 			}
 		}
@@ -136,7 +162,11 @@ func validateView(v store.View) error {
 
 // IsTerminalTarget 校验终端标签的持久标识。进程的运行标识不进入布局。
 func IsTerminalTarget(target string) bool {
-	raw, ok := strings.CutPrefix(target, "terminal:")
+	return validTarget(target, "terminal:")
+}
+
+func validTarget(target, prefix string) bool {
+	raw, ok := strings.CutPrefix(target, prefix)
 	if !ok {
 		return false
 	}

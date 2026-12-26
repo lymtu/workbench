@@ -18,10 +18,26 @@ function theme() {
 export function TerminalScreen({
   runId,
   active,
+  readOnly = false,
+  service = false,
+  runStart = 0n,
+  onReconnect,
 }: {
   runId: string;
   active: boolean;
+  readOnly?: boolean;
+  service?: boolean;
+  runStart?: bigint;
+  onReconnect?: () => void;
 }) {
+  const inputDisabled = useRef(readOnly);
+  const syncInput = useRef(() => {});
+  const reconnect = useRef(onReconnect);
+  useEffect(() => {
+    reconnect.current = onReconnect;
+    inputDisabled.current = readOnly;
+    syncInput.current();
+  }, [readOnly, onReconnect]);
   const host = useRef<HTMLDivElement>(null);
   const show = useRef<() => void>(() => {});
   const [status, setStatus] = useState("连接中…");
@@ -39,6 +55,13 @@ export function TerminalScreen({
       cursorBlink: true,
       linkHandler: { activate() {} },
     });
+    let replaying = runStart > 0n;
+    let exited = false;
+    syncInput.current = () => {
+      terminal.options.disableStdin =
+        exited || replaying || inputDisabled.current;
+    };
+    syncInput.current();
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(element);
@@ -48,7 +71,6 @@ export function TerminalScreen({
     }
     colors.addEventListener("change", updateColors);
     let disposed = false;
-    let exited = false;
     let redraw = false;
     let resizing = false;
     let lastSize = "";
@@ -61,7 +83,7 @@ export function TerminalScreen({
       )
         return;
       fit.fit();
-      if (exited || resizing) return;
+      if (exited || resizing || inputDisabled.current) return;
       const { rows, cols } = terminal;
       const size = rows + "x" + cols;
       if (!redraw && lastSize === size) return;
@@ -72,7 +94,7 @@ export function TerminalScreen({
         await WorkspaceService.ResizeTerminal(runId, rows, cols, requestRedraw);
         lastSize = size;
       } catch (err) {
-        if (!disposed && !exited)
+        if (!disposed && !exited && !inputDisabled.current)
           setWarning("调整终端尺寸失败 · " + String(err));
         return;
       } finally {
@@ -87,10 +109,31 @@ export function TerminalScreen({
       void resize();
       terminal.focus();
     };
+    let reconnecting = false;
     const stream = connect(runId, {
-      online: (connected) => setStatus(connected ? "" : "正在重新连接…"),
+      online(connected) {
+        if (connected && reconnecting) reconnect.current?.();
+        reconnecting = !connected;
+        setStatus(connected ? "" : "正在重新连接…");
+      },
       warn: setWarning,
-      write: (data, consumed) => terminal.write(data, consumed),
+      write(data, consumed, start) {
+        if (!replaying) return terminal.write(data, consumed);
+        const end = start + BigInt(data.length);
+        if (end < runStart) return terminal.write(data, consumed);
+        // 同一帧可能跨运行边界。旧输出中的控制序列也会触发 onData，
+        // 必须等 xterm 解析完历史与分隔线，再允许本轮查询回写。
+        const split = runStart > start ? Number(runStart - start) : 0;
+        function resume() {
+          if (disposed) return;
+          replaying = false;
+          syncInput.current();
+          if (split === data.length) consumed();
+          else terminal.write(data.subarray(split), consumed);
+        }
+        if (split) terminal.write(data.subarray(0, split), resume);
+        else resume();
+      },
       truncated(lost) {
         terminal.reset();
         setGap((total) => total + lost);
@@ -100,19 +143,22 @@ export function TerminalScreen({
       exited() {
         exited = true;
         terminal.options.disableStdin = true;
-        setStatus("Shell 已退出");
+        setStatus(service ? "" : "Shell 已退出");
       },
     });
-    terminal.onData(stream.send);
+    terminal.onData((text) => {
+      if (!replaying && !exited && !inputDisabled.current) stream.send(text);
+    });
     return () => {
       disposed = true;
+      syncInput.current = () => {};
       document.removeEventListener("visibilitychange", resize);
       colors.removeEventListener("change", updateColors);
       observer.disconnect();
       stream.dispose();
       terminal.dispose();
     };
-  }, [runId]);
+  }, [runId, service, runStart]);
   useEffect(() => {
     if (active) show.current();
   }, [active, runId]);

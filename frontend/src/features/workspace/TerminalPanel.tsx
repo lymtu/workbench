@@ -5,7 +5,7 @@ import { validateSession } from "../terminal/session";
 import { terminalKey, type TerminalState } from "./useTerminals";
 import type { TerminalTarget } from "./layout";
 
-const Screen = lazy(() =>
+export const Screen = lazy(() =>
   import("../terminal/TerminalScreen").then((module) => ({
     default: module.TerminalScreen,
   })),

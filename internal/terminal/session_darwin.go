@@ -18,25 +18,29 @@ import (
 )
 
 type Options struct {
-	Dir   string
-	Shell string
-	Args  []string
-	Env   []string
+	Dir       string
+	Shell     string
+	Args      []string
+	Env       []string
+	Previous  *Session
+	IsService bool
 }
 
 type Session struct {
-	id      string
-	title   string
-	process *os.Process
-	master  *os.File
-	fdMu    sync.RWMutex
-	input   chan struct{}
-	output  output
-	done    chan struct{}
-	stop    chan chan error
-	started unix.Timeval
-	code    int
-	stopErr error
+	id        string
+	title     string
+	process   *os.Process
+	isService bool
+	master    *os.File
+	fdMu      sync.RWMutex
+	input     chan struct{}
+	output    output
+	runStart  uint64
+	done      chan struct{}
+	stop      chan chan error
+	started   unix.Timeval
+	code      int
+	stopErr   error
 }
 
 func Start(opts Options) (*Session, error) {
@@ -60,20 +64,53 @@ func Start(opts Options) (*Session, error) {
 		return nil, fmt.Errorf("start terminal %q in %q: %w", opts.Shell, opts.Dir, err)
 	}
 	s := &Session{
-		id:      rand.Text(),
-		title:   filepath.Base(opts.Shell),
-		process: cmd.Process,
-		master:  master,
-		input:   make(chan struct{}, 1),
-		done:    make(chan struct{}),
-		stop:    make(chan chan error),
+		id:        rand.Text(),
+		title:     filepath.Base(opts.Shell),
+		process:   cmd.Process,
+		isService: opts.IsService,
+		master:    master,
+		input:     make(chan struct{}, 1),
+		done:      make(chan struct{}),
+		stop:      make(chan chan error),
 	}
 	// Read before Wait can reap the root and make its PID reusable.
 	if p, err := unix.SysctlKinfoProc("kern.proc.pid", s.process.Pid); err == nil {
 		s.started = p.Proc.P_starttime
 	}
+	if prev := opts.Previous; prev != nil {
+		prev.output.mu.Lock()
+		s.output.end = prev.output.end
+		s.output.ring = prev.output.ring
+		prev.output.mu.Unlock()
+		s.output.append([]byte(s.restartSeparator(prev.runStart)))
+		s.runStart = s.output.end
+	}
 	go s.run(cmd)
 	return s, nil
+}
+
+// restartSeparator 只检查本轮复制来的输出，避免更早的分隔线影响纯文本日志。
+func (s *Session) restartSeparator(start uint64) string {
+	// CAN 截断未结束的转义序列。1047l 返回普通屏，不恢复可能过期的光标。
+	// DECSTR 重置滚动区域，但不清理 xterm 的鼠标协议和编码。
+	const reset = "\x18\x1b[?1047l\x1b[?9;1000;1002;1003;1004;1006;1016;2004;2026l\x1b[!p\x1b[0m"
+	o := &s.output
+	position := ""
+	for i := o.end - min(o.end-start, historySize); i < o.end; i++ {
+		// ESC 或 UTF-8 编码的 C1 控制符可能改变光标行。移至视窗底部再换行，
+		// 以免未退出的备用屏或上移的光标导致普通屏的旧行被覆盖。
+		b := o.ring[i%historySize]
+		c1 := b == 0xc2 && i+1 < o.end
+		if c1 {
+			next := o.ring[(i+1)%historySize]
+			c1 = next >= 0x80 && next <= 0x9f
+		}
+		if b == 0x1b || c1 {
+			position = "\x1b[65535;1H"
+			break
+		}
+	}
+	return reset + position + "\r\n── " + time.Now().Format(time.DateTime) + " 重新启动 ──\r\n"
 }
 
 // Configure nonblocking I/O before spawning so setup failures cannot orphan a child.
@@ -103,6 +140,9 @@ func startPTY(cmd *exec.Cmd) (*os.File, error) {
 func (s *Session) ID() string            { return s.id }
 func (s *Session) Title() string         { return s.title }
 func (s *Session) Done() <-chan struct{} { return s.done }
+
+// RunStart 是本轮 PTY 输出的首字节偏移，此前保留的历史只供回放。
+func (s *Session) RunStart() uint64 { return s.runStart }
 
 func (s *Session) ExitCode() int {
 	select {
@@ -151,7 +191,10 @@ func (s *Session) run(cmd *exec.Cmd) {
 		if err != nil && cmd.ProcessState == nil {
 			s.stopErr = fmt.Errorf("wait for terminal: %w", err)
 		}
-		s.code = cmd.ProcessState.ExitCode()
+		s.code = -1
+		if cmd.ProcessState != nil {
+			s.code = cmd.ProcessState.ExitCode()
+		}
 		close(exited)
 	}()
 	s.supervise(exited)

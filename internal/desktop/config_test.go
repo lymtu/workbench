@@ -24,6 +24,7 @@ func TestWorkspacePreferences(t *testing.T) {
 			func() (string, error) { return selected, nil },
 			&QuitGuard{},
 			nil,
+			Notifications{},
 		)
 	}
 	db, s := open()

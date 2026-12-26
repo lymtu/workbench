@@ -7,10 +7,25 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "/wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as service$0 from "../service/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as store$0 from "../store/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
 export function Add(): $CancellablePromise<$models.Workspace | null> {
     return $Call.ByID(740260364);
+}
+
+export function AppShell(): $CancellablePromise<$models.Config> {
+    return $Call.ByID(412143254);
+}
+
+export function ChooseServiceDirectory(): $CancellablePromise<string> {
+    return $Call.ByID(14160202);
 }
 
 export function CloseTerminal(id: string, target: string, runID: string): $CancellablePromise<boolean> {
@@ -63,10 +78,38 @@ export function ResizeTerminal(runID: string, rows: number, cols: number, redraw
     return $Call.ByID(1980542973, runID, rows, cols, redraw);
 }
 
+export function RestartService(id: string, serviceID: string): $CancellablePromise<void> {
+    return $Call.ByID(458001495, id, serviceID);
+}
+
+export function SaveAppShell(c: $models.Config): $CancellablePromise<$models.Config> {
+    return $Call.ByID(1289425167, c);
+}
+
 export function SaveConfig(id: string, c: $models.Config): $CancellablePromise<$models.Config> {
     return $Call.ByID(449041150, id, c);
 }
 
 export function SaveLayout(l: $models.Layout): $CancellablePromise<void> {
     return $Call.ByID(1447663094, l);
+}
+
+export function SaveServices(id: string, c: store$0.Services): $CancellablePromise<store$0.Services> {
+    return $Call.ByID(3264641584, id, c);
+}
+
+export function ServiceStates(id: string): $CancellablePromise<service$0.Snapshot> {
+    return $Call.ByID(1712630470, id);
+}
+
+export function Services(id: string): $CancellablePromise<store$0.Services> {
+    return $Call.ByID(3709527981, id);
+}
+
+export function StartService(id: string, serviceID: string): $CancellablePromise<void> {
+    return $Call.ByID(2766010138, id, serviceID);
+}
+
+export function StopService(id: string, serviceID: string): $CancellablePromise<void> {
+    return $Call.ByID(1695347292, id, serviceID);
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"workbench/internal/desktop"
+	"workbench/internal/service"
 	"workbench/internal/store"
 	"workbench/internal/workspace"
 )
@@ -91,13 +92,26 @@ func run() error {
 			return false
 		}
 	}
-	service := desktop.New(
-		workspace.New(db),
+	registry := workspace.New(db)
+	warning := func(err error) {
+		app.Dialog.Warning().SetTitle("部分钥匙串项目清理失败").SetMessage(err.Error()).Show()
+	}
+	if err := registry.CleanupSecrets(context.Background()); err != nil {
+		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+			warning(err)
+		})
+	}
+	bridge := desktop.New(
+		registry,
 		chooseDirectory,
 		guard,
 		confirm,
+		desktop.Notifications{
+			Changed: func(c service.Change) { window.EmitEvent("service:changed", c) },
+			Warning: warning,
+		},
 	)
-	desktop.RegisterStreams(app, window, service)
-	app.RegisterService(application.NewService(service))
+	desktop.RegisterStreams(app, window, bridge)
+	app.RegisterService(application.NewService(bridge))
 	return app.Run()
 }

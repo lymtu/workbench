@@ -2,13 +2,16 @@ import { useState, useCallback } from "react";
 import { v4 as uuid } from "uuid";
 import { WorkspaceService } from "../../../bindings/workbench/internal/desktop";
 import type { Session } from "../terminal/session";
-import type { TerminalTarget } from "./layout";
+import type { ServiceTarget, TerminalTarget } from "./layout";
 import type { Editors } from "./useExitFlush";
 import type { useWorkspaces } from "./useWorkspaces";
 
 export type TerminalState = { session: Session } | { error: string };
 
-export function terminalKey(id: string, target: TerminalTarget) {
+export function terminalKey(
+  id: string,
+  target: TerminalTarget | ServiceTarget,
+) {
   return id + ":" + target;
 }
 
@@ -36,7 +39,10 @@ export function useTerminals(
     if (locked) return;
     void change(async () => {
       const editor = editors.get(id);
-      if (editor && !(await editor.flush()))
+      if (
+        !(await editors.get("app")?.flush()) ||
+        (editor && !(await editor.flush()))
+      )
         throw new Error("请先保存工作区配置，再启动终端");
       action();
     });

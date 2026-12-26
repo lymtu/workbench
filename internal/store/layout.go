@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 type Layout struct {
@@ -60,6 +61,9 @@ func (s *Store) SaveLayout(ctx context.Context, l Layout) error {
 	return s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		// 旧请求即使晚于移除操作到达，也无法恢复已移除工作区的界面状态。
 		if err := checkLayoutReferences(ctx, tx, l); err != nil {
+			return err
+		}
+		if _, err := pruneServiceTabs(ctx, tx, &l); err != nil {
 			return err
 		}
 		return writeLayout(ctx, tx, l)
@@ -121,4 +125,46 @@ func removeView(ctx context.Context, tx *sql.Tx, id string) error {
 		return nil
 	}
 	return writeLayout(ctx, tx, l)
+}
+
+// 删除服务与清理布局在同一事务内完成。迟到的布局快照同样要过滤失效引用。
+func pruneServiceTabs(ctx context.Context, tx *sql.Tx, l *Layout) (bool, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT id,workspace FROM services")
+	if err != nil {
+		return false, fmt.Errorf("查询服务标识失败: %w", err)
+	}
+	defer rows.Close()
+	owners := map[string]string{}
+	for rows.Next() {
+		var id, workspace string
+		if err := rows.Scan(&id, &workspace); err != nil {
+			return false, err
+		}
+		owners[id] = workspace
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	var changed bool
+	l.Views = slices.Clone(l.Views)
+	for i, v := range l.Views {
+		tabs := make([]Tab, 0, len(v.Tabs))
+		for _, tab := range v.Tabs {
+			kind, id, _ := strings.Cut(tab.Target, ":")
+			if (kind == "config" || kind == "service") && owners[id] != v.ID {
+				changed = true
+				if v.Active == tab.Target {
+					v.Active = ""
+				}
+				continue
+			}
+			tabs = append(tabs, tab)
+		}
+		if v.Active == "" && len(tabs) > 0 {
+			v.Active = tabs[0].Target
+		}
+		v.Tabs = tabs
+		l.Views[i] = v
+	}
+	return changed, nil
 }

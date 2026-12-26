@@ -88,7 +88,7 @@ func (s *WorkspaceService) stopForQuit(ctx context.Context) (bool, error) {
 	if len(ids) > 0 {
 		ok := s.confirm(ctx, Prompt{
 			Title:   "退出 Workbench？",
-			Message: fmt.Sprintf("所有工作区中仍有 %d 个终端会话在运行。", len(ids)),
+			Message: fmt.Sprintf("所有工作区中仍有 %d 个终端或服务任务。", len(ids)),
 			Action:  "停止全部并退出", Cancel: "取消退出",
 		})
 		if !ok {

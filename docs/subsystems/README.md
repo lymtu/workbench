@@ -6,6 +6,9 @@
 | --- | --- |
 | [工作区引用与存储](workspace.md) | 目录引用、Shell 配置、布局持久化和退出前保存 |
 | [工作区界面](workspace-ui.md) | 列表、配置导航、自动保存、标签与布局恢复 |
+| [服务配置](service-config.md) | 服务定义、工作目录、Shell 继承、环境变量和钥匙串 |
+| [服务运行](service-runtime.md) | 服务启停、重试、终端输出和进程清理 |
+| [服务界面](service-ui.md) | 配置编辑、运行状态、服务操作和终端标签 |
 | [终端会话](terminal.md) | macOS 伪终端、输入输出缓冲与进程回收 |
 | [终端通信](terminal-bridge.md) | 终端会话与工作区关联、Wails 字节流及关闭确认 |
 | [终端界面](terminal-ui.md) | 终端标签、键盘输入、尺寸同步与显示恢复 |

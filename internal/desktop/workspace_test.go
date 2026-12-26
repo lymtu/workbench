@@ -37,6 +37,7 @@ func TestWorkspaceService(t *testing.T) {
 			func() (string, error) { return selected, dialogErr },
 			&QuitGuard{},
 			nil,
+			Notifications{},
 		)
 		return db, service
 	}

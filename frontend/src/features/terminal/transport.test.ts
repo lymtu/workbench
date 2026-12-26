@@ -37,7 +37,7 @@ function setup() {
     warn: vi.fn(),
     exited: vi.fn(),
     truncated: vi.fn(),
-    write: vi.fn<(data: Uint8Array, done: () => void) => void>(),
+    write: vi.fn<(data: Uint8Array, done: () => void, start: bigint) => void>(),
   };
   const stream = connect("abc", output);
   return { output, stream, ...open() };
@@ -56,6 +56,7 @@ it("大偏移按字节补读，重连后等待旧写入回调，忽略旧包，�
   const offset = 2n ** 54n + 1n;
   reader.onmessage?.(frame(offset, 0xe4, 0xb8));
   expect(output.truncated).toHaveBeenCalledWith(offset);
+  expect(output.write.mock.calls[0][2]).toBe(offset);
   expect(output.write.mock.calls[0][0]).toEqual(new Uint8Array([0xe4, 0xb8]));
   expect(reader.send).toHaveBeenCalledTimes(1);
   reader.onclose?.();

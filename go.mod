@@ -5,6 +5,8 @@ go 1.27.3
 require (
 	github.com/creack/pty v1.1.24
 	github.com/google/uuid v1.6.0
+	github.com/joho/godotenv v1.5.1
+	github.com/keybase/go-keychain v0.0.1
 	github.com/wailsapp/wails/v3 v3.2.0
 	golang.org/x/sys v0.49.0
 	modernc.org/sqlite v1.64.0

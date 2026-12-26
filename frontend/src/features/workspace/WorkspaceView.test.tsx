@@ -12,9 +12,20 @@ import type {
   Config,
   Layout,
 } from "../../../bindings/workbench/internal/desktop";
+import type { Services } from "../../../bindings/workbench/internal/store";
+import type { Snapshot } from "../../../bindings/workbench/internal/service";
 import { WorkspaceView } from "./WorkspaceView";
 
 const service = vi.hoisted(() => ({
+  AppShell: vi.fn<() => Promise<Config>>(),
+  SaveAppShell: vi.fn<(c: Config) => Promise<Config>>(),
+  Services: vi.fn<(id: string) => Promise<Services>>(),
+  SaveServices: vi.fn<(id: string, c: Services) => Promise<Services>>(),
+  ServiceStates: vi.fn<(id: string) => Promise<Snapshot>>(),
+  ChooseServiceDirectory: vi.fn<() => Promise<string>>(),
+  StartService: vi.fn<() => Promise<void>>(),
+  StopService: vi.fn<() => Promise<void>>(),
+  RestartService: vi.fn<() => Promise<void>>(),
   OpenTerminal:
     vi.fn<
       (id: string, target: string) => Promise<{ runId: string; title: string }>
@@ -56,6 +67,13 @@ function exit(data = "1") {
   handlers.get("workspace:flush")?.({ data });
 }
 beforeEach(() => {
+  service.AppShell.mockResolvedValue({ version: 0, shell: "" });
+  service.Services.mockResolvedValue({
+    version: 0,
+    environment: { files: [], variables: [] },
+    services: [],
+  });
+  service.ServiceStates.mockResolvedValue({ version: 0, states: [] });
   service.RemovalTasks.mockResolvedValue([]);
   service.Ready.mockResolvedValue(undefined);
   service.FinishFlush.mockResolvedValue(true);
@@ -235,7 +253,9 @@ it("连续修改只保存末值，失焦即时保存，旧响应不覆盖新输�
       version: 1,
       shell: "/bin/sh",
     });
-    screen.getByDisplayValue("");
+    expect(
+      screen.getByRole("textbox", { name: "Shell 路径" }).getAttribute("value"),
+    ).toBe("");
     click(a.name);
     screen.getByDisplayValue("/bin/sh");
     fireEvent.blur(edit(""));
@@ -468,7 +488,9 @@ it("保存超时取消退出，迟到的结果不能确认原请求", async () =
   await act(async () => exit());
   act(() => handlers.get("workspace:flush-timeout")?.({ data: "1" }));
   screen.getByText(/保存超时/);
-  expect(screen.getByRole("textbox").closest("[inert]")).toBeNull();
+  expect(
+    screen.getByRole("textbox", { name: "Shell 路径" }).closest("[inert]"),
+  ).toBeNull();
   await act(async () => finish({ version: 1, shell: "/bin/sh" }));
   expect(service.FinishFlush).not.toHaveBeenCalled();
   await act(async () => exit("2"));
@@ -716,4 +738,268 @@ it("无效草稿阻止启动，失败可在原标签重试，取消退出后可�
   expect(service.CloseTerminal).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("tab", { name: "sh" }));
   expect(document.activeElement).toBe(terminal);
+});
+
+const serviceID = "43bb29d7-b994-490f-b4e2-9df7b98a102f";
+const environment = { files: [], variables: [] };
+const definition = {
+  id: serviceID,
+  command: "pnpm dev",
+  shell: "",
+  dir: "",
+  environment,
+  autoRestart: false,
+  maxRetries: 3,
+  retrySeconds: 5,
+  saveLogs: false,
+};
+const state = {
+  id: serviceID,
+  title: definition.command,
+  runId: "process",
+  runStart: 0,
+  status: "running",
+  error: "",
+  exitCode: null,
+  retries: 0,
+  warnings: [],
+};
+
+it("在其他工作区启停服务不改变当前标签，配置可以固定，隐藏服务终端继续运行", async () => {
+  service.List.mockResolvedValue([a, b]);
+  service.Services.mockImplementation(async (id) => ({
+    version: 0,
+    environment,
+    services: id === b.id ? [definition] : [],
+  }));
+  render(<WorkspaceView />);
+  await screen.findByText("已保存");
+  click("展开 beta");
+  service.ServiceStates.mockResolvedValueOnce({ version: 2, states: [state] });
+  await act(async () => click("启动 pnpm dev"));
+  expect(service.StartService).toHaveBeenCalledWith(b.id, serviceID);
+  screen.getByText(a.path);
+  screen.getByRole("tab", { name: "工作区配置", selected: true });
+  fireEvent.doubleClick(screen.getByRole("button", { name: "pnpm dev" }));
+  screen.getByRole("tab", { name: /配置 · pnpm dev/, selected: true });
+  click("查看终端");
+  await screen.findByLabelText("process");
+  click("关闭 pnpm dev");
+  expect(service.StopService).not.toHaveBeenCalled();
+  expect(service.CloseTerminal).not.toHaveBeenCalled();
+  click("查看终端");
+  await screen.findByLabelText("process");
+  expect(service.StartService).toHaveBeenCalledTimes(1);
+  service.ServiceStates.mockResolvedValueOnce({
+    version: 3,
+    states: [{ ...state, status: "stopped", exitCode: 0 }],
+  });
+  await act(async () => click("停止 pnpm dev"));
+  expect(service.StopService).toHaveBeenCalledWith(b.id, serviceID);
+  screen.getByText(/退出码 0/);
+  screen.getByRole("tab", { name: "pnpm dev", selected: true });
+  service.ServiceStates.mockResolvedValueOnce({
+    version: 4,
+    states: [{ ...state, runId: "another" }],
+  });
+  await act(async () => click("重启"));
+  expect(service.RestartService).toHaveBeenCalledWith(b.id, serviceID);
+  await screen.findByLabelText("another");
+  expect(screen.queryByLabelText("process")).toBeNull();
+});
+
+it("恢复服务标签不创建进程，运行状态变更读取快照，焦点刷新忽略旧版本", async () => {
+  service.List.mockResolvedValue([a]);
+  service.Services.mockResolvedValue({
+    version: 0,
+    environment,
+    services: [definition],
+  });
+  const target = "service:" + serviceID;
+  service.Layout.mockResolvedValue({
+    sidebarOpen: true,
+    sidebarWidth: 260,
+    selected: a.id,
+    views: [
+      {
+        id: a.id,
+        expanded: false,
+        active: target,
+        tabs: [{ target, pinned: true, scrollTop: 0 }],
+      },
+    ],
+  });
+  render(<WorkspaceView />);
+  await screen.findByText("已停止");
+  expect(service.OpenTerminal).not.toHaveBeenCalled();
+  expect(service.StartService).not.toHaveBeenCalled();
+  service.ServiceStates.mockResolvedValueOnce({
+    version: 5,
+    states: [
+      {
+        ...state,
+        status: "retrying",
+        retries: 2,
+        exitCode: 1,
+        warnings: ["文件 .env 不存在"],
+      },
+    ],
+  });
+  await act(async () =>
+    handlers.get("service:changed")?.({
+      data: { workspaceId: a.id, version: 5 },
+    }),
+  );
+  screen.getByText(/等待重试 · 退出码 1/);
+  screen.getByText(/文件 .env 不存在/);
+  await act(async () => {
+    fireEvent.focus(window);
+  });
+  screen.getByText(/等待重试/);
+  await act(async () => click("停止"));
+  expect(service.StopService).toHaveBeenCalledWith(a.id, serviceID);
+});
+
+function fill(name: string, value: string) {
+  const element = screen.getByLabelText(name);
+  fireEvent.change(element, { target: { value } });
+  return element;
+}
+it("仅填命令创建服务，慢写入后的编辑复用新 ID，启动前先提交应用 Shell 和工作目录", async () => {
+  service.List.mockResolvedValue([a]);
+  let finish: (value: Services) => void = () => {};
+  service.SaveServices.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  ).mockImplementation(async (_, c) => ({ ...c, version: c.version + 1 }));
+  service.SaveAppShell.mockImplementation(async (c) => ({
+    ...c,
+    version: c.version + 1,
+  }));
+  service.ChooseServiceDirectory.mockResolvedValue("/tmp/tools");
+  render(<WorkspaceView />);
+  await screen.findByText("已保存");
+  click("添加服务");
+  fireEvent.blur(fill("启动命令 1", "pnpm dev"));
+  expect(service.SaveServices).toHaveBeenCalledWith(a.id, {
+    version: 0,
+    environment,
+    services: [{ ...definition, id: "" }],
+  });
+  fill("启动命令 1", "pnpm start");
+  await act(async () =>
+    finish({ version: 1, environment, services: [definition] }),
+  );
+  expect(service.SaveServices).toHaveBeenLastCalledWith(a.id, {
+    version: 1,
+    environment,
+    services: [{ ...definition, command: "pnpm start" }],
+  });
+  fill("应用默认 Shell", "/bin/zsh");
+  fireEvent.click(screen.getByText("高级配置"));
+  await act(async () => click("选择工作目录"));
+  await act(async () => click("启动"));
+  expect(service.SaveAppShell).toHaveBeenCalledWith({
+    version: 0,
+    shell: "/bin/zsh",
+  });
+  expect(service.SaveServices.mock.calls.at(-1)?.[1].services?.[0].dir).toBe(
+    "/tmp/tools",
+  );
+  expect(service.StartService).toHaveBeenCalledWith(a.id, serviceID);
+});
+
+it("敏感值保存失败可重试，成功后清空输入，后续只传已设置标志，无效草稿阻止退出", async () => {
+  service.List.mockResolvedValue([a]);
+  const secret = { name: "TOKEN", value: "", isSet: true, sensitive: true };
+  service.SaveServices.mockRejectedValueOnce(new Error("钥匙串拒绝访问"))
+    .mockResolvedValueOnce({
+      version: 1,
+      services: [],
+      environment: { files: [], variables: [secret] },
+    })
+    .mockImplementation(async (_, c) => ({ ...c, version: c.version + 1 }));
+  render(<WorkspaceView />);
+  await screen.findByText("已保存");
+  click("敏感变量");
+  fill("变量名 1", "TOKEN");
+  fireEvent.blur(fill("变量值 1", "example"));
+  await screen.findByText(/钥匙串拒绝访问/);
+  expect(screen.getByDisplayValue("example").getAttribute("type")).toBe(
+    "password",
+  );
+  await act(async () => click("重试保存"));
+  expect(screen.queryByDisplayValue("example")).toBeNull();
+  click("文件");
+  await act(async () => {
+    fireEvent.blur(fill("环境变量文件 1", ".env"));
+  });
+  expect(service.SaveServices.mock.calls.at(-1)?.[1].environment).toEqual({
+    files: [".env"],
+    variables: [secret],
+  });
+  fill("变量名 1", "RENAMED");
+  await act(async () => exit());
+  expect(service.FinishFlush).toHaveBeenCalledWith("1", false);
+  screen.getByText(/请填写敏感值/);
+});
+
+it("敏感值输入中途暂停不覆盖钥匙串，失焦时写入完整值", async () => {
+  service.List.mockResolvedValue([a]);
+  service.SaveServices.mockResolvedValue({
+    version: 1,
+    services: [],
+    environment: {
+      files: [],
+      variables: [{ name: "TOKEN", value: "", isSet: true, sensitive: true }],
+    },
+  });
+  render(<WorkspaceView />);
+  await screen.findByText("已保存");
+  click("敏感变量");
+  fill("变量名 1", "TOKEN");
+  fireEvent.focus(screen.getByLabelText("变量值 1"));
+  vi.useFakeTimers();
+  try {
+    fill("变量值 1", "part");
+    await act(async () => vi.advanceTimersByTimeAsync(600));
+    expect(service.SaveServices).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.blur(fill("变量值 1", "part-two"));
+    });
+    expect(
+      service.SaveServices.mock.calls[0][1].environment.variables?.[0].value,
+    ).toBe("part-two");
+    expect(screen.queryByDisplayValue("part-two")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("删除服务失败保留标签，重试成功后只清除对应配置和终端标签", async () => {
+  service.List.mockResolvedValue([a]);
+  service.Services.mockResolvedValue({
+    version: 0,
+    environment,
+    services: [definition],
+  });
+  service.SaveServices.mockRejectedValueOnce(
+    new Error("有运行中的服务"),
+  ).mockResolvedValueOnce({ version: 1, environment, services: [] });
+  render(<WorkspaceView />);
+  await screen.findByText("已保存");
+  click("展开 alpha");
+  fireEvent.doubleClick(screen.getByRole("button", { name: "pnpm dev" }));
+  click("查看终端");
+  click(a.name);
+  click("删除服务");
+  click("确认删除");
+  await screen.findByText(/有运行中的服务/);
+  expect(screen.getAllByRole("tab")).toHaveLength(3);
+  await act(async () => click("重试保存"));
+  expect(screen.getAllByRole("tab")).toHaveLength(1);
+  screen.getByRole("tab", { name: "工作区配置", selected: true });
+  expect(service.StopService).not.toHaveBeenCalled();
 });

@@ -16,7 +16,7 @@ function validate(config: Config) {
 }
 
 // 每个工作区只有一个编辑器。隐藏时保留草稿和写入队列，移除时释放。
-export function useConfig(id: string, visible: boolean) {
+export function useConfig(id: string | null, visible: boolean) {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -40,7 +40,11 @@ export function useConfig(id: string, visible: boolean) {
     setLoading(true);
     setError("");
     try {
-      const config = validate(await WorkspaceService.Config(id));
+      const config = validate(
+        await (id === null
+          ? WorkspaceService.AppShell()
+          : WorkspaceService.Config(id)),
+      );
       saved.current = config;
       latest.current = config.shell;
       setDraft(config.shell);
@@ -85,11 +89,11 @@ export function useConfig(id: string, visible: boolean) {
       pending.current = null;
       if (value === saved.current.shell) continue;
       try {
+        const draft = { version: saved.current.version, shell: value };
         const config = validate(
-          await WorkspaceService.SaveConfig(id, {
-            version: saved.current.version,
-            shell: value,
-          }),
+          await (id === null
+            ? WorkspaceService.SaveAppShell(draft)
+            : WorkspaceService.SaveConfig(id, draft)),
         );
         if (
           config.version !== saved.current.version + 1 ||

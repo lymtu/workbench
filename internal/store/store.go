@@ -70,8 +70,13 @@ PRAGMA user_version = 1;`)
 ALTER TABLE workspaces ADD COLUMN config_version INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE layout (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL);
 PRAGMA user_version = 2;`)
-		return err
+		if err != nil {
+			return err
+		}
+		fallthrough
 	case 2:
+		return migrateServices(ctx, tx)
+	case 3:
 		return nil
 	default:
 		return fmt.Errorf("不支持的数据库版本 %d", version)

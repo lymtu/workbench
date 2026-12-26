@@ -1,7 +1,7 @@
 import { Stream, type WailsSocket } from "../../runtime";
 
 type Output = {
-  write: (bytes: Uint8Array, consumed: () => void) => void;
+  write: (bytes: Uint8Array, consumed: () => void, start: bigint) => void;
   truncated: (lost: bigint) => void;
   exited: () => void;
   online: (connected: boolean) => void;
@@ -107,12 +107,16 @@ export function connect(runId: string, output: Output) {
       }
       const bytes = new Uint8Array(data, 8);
       writing = true;
-      output.write(bytes, () => {
-        // 旧连接关闭后仍等待已交给 xterm 的写入完成，新连接从该位置继续。
-        writing = false;
-        offset = start + BigInt(bytes.length);
-        pull();
-      });
+      output.write(
+        bytes,
+        () => {
+          // 旧连接关闭后仍等待已交给 xterm 的写入完成，新连接从该位置继续。
+          writing = false;
+          offset = start + BigInt(bytes.length);
+          pull();
+        },
+        start,
+      );
     };
   }
 

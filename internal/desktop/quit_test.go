@@ -15,7 +15,13 @@ func TestQuitGuard(t *testing.T) {
 		func(id string) { expired <- id },
 		func() { quit <- struct{}{} },
 	)
-	s := New(nil, nil, guard, nil)
+	s := New(
+		nil,
+		nil,
+		guard,
+		nil,
+		Notifications{},
+	)
 	finish := func(id string, success bool) bool {
 		t.Helper()
 		ok, err := s.FinishFlush(t.Context(), id, success)

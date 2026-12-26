@@ -145,7 +145,11 @@ func (s *Session) hangup(exited <-chan struct{}) error {
 	if err := s.stopJobs(); err != nil {
 		return err
 	}
-	if err := s.process.Signal(unix.SIGHUP); err != nil && !errors.Is(err, os.ErrProcessDone) {
+	signal := unix.SIGHUP
+	if s.isService {
+		signal = unix.SIGTERM
+	}
+	if err := s.process.Signal(signal); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		return fmt.Errorf("hang up shell: %w", err)
 	}
 	select {

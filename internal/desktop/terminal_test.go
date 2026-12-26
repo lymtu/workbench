@@ -52,6 +52,7 @@ func newHarness(t *testing.T) *harness {
 		nil,
 		guard,
 		func(context.Context, Prompt) bool { h.prompts++; return h.accept },
+		Notifications{},
 	)
 	h.Ready()
 	t.Cleanup(func() {

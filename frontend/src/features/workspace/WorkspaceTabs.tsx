@@ -5,6 +5,7 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import { terminalKey, type TerminalState } from "./useTerminals";
 import {
   isTerminal,
+  isService,
   type TerminalTarget,
   type WorkspaceViewState,
 } from "./layout";
@@ -15,6 +16,8 @@ type Props = Pick<
   "current" | "busy" | "dispatch" | "refresh"
 > & {
   view?: WorkspaceViewState;
+  states?: Map<string, { title: string; runId: string }>;
+  services?: { id: string; command: string }[];
   terminals: Map<string, TerminalState>;
   addTerminal: () => void;
   closeTerminal: (target: TerminalTarget) => void;
@@ -27,6 +30,8 @@ export function WorkspaceTabs({
   refresh,
   view,
   terminals,
+  services,
+  states,
   addTerminal,
   closeTerminal,
 }: Props) {
@@ -46,8 +51,16 @@ export function WorkspaceTabs({
             const state = isTerminal(tab)
               ? terminals.get(terminalKey(current.id, tab.target))
               : undefined;
-            const label =
-              target === "workspace"
+            const service = services?.find(
+              (s) =>
+                target === "service:" + s.id || target === "config:" + s.id,
+            );
+            const run = service && states?.get(service.id);
+            const label = service
+              ? isService(tab)
+                ? (run?.runId && run.title) || service.command
+                : "配置 · " + service.command
+              : target === "workspace"
                 ? "工作区配置"
                 : target === "shell"
                   ? "Shell 路径"
@@ -72,7 +85,7 @@ export function WorkspaceTabs({
                   title={pinned ? label : "双击固定标签"}
                   onClick={(event) => {
                     // Radix 在按下时聚焦标签，重复点击活动终端也应回到输入区。
-                    if (!isTerminal(tab)) return;
+                    if (!isTerminal(tab) && !isService(tab)) return;
                     const panel =
                       event.currentTarget.getAttribute("aria-controls");
                     if (panel)
@@ -83,6 +96,7 @@ export function WorkspaceTabs({
                   }}
                   onDoubleClick={() =>
                     !isTerminal(tab) &&
+                    !isService(tab) &&
                     dispatch({
                       type: "open",
                       id: current.id,
@@ -91,15 +105,19 @@ export function WorkspaceTabs({
                     })
                   }
                 >
-                  {target === "workspace" ? (
+                  {target === "workspace" || target.startsWith("config:") ? (
                     <Settings2 size={15} />
                   ) : (
                     <Terminal size={15} />
                   )}
-                  <span className={pinned ? "font-medium" : "italic"}>
+                  <span
+                    className={
+                      "max-w-52 truncate " + (pinned ? "font-medium" : "italic")
+                    }
+                  >
                     {label}
                   </span>
-                  {pinned && !isTerminal(tab) && (
+                  {pinned && !isTerminal(tab) && !isService(tab) && (
                     <Pin size={12} className="text-muted" aria-label="已固定" />
                   )}
                 </Tabs.Trigger>

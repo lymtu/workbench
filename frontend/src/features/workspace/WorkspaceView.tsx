@@ -15,7 +15,11 @@ import { Group, Panel, Separator } from "react-resizable-panels";
 import { ConfigPage } from "./ConfigPage";
 import { useTerminals, terminalKey } from "./useTerminals";
 import { TerminalPanel } from "./TerminalPanel";
-import { viewFor, isTerminal } from "./layout";
+import { ServiceRows } from "../service/ServiceControls";
+import { ServicePanel } from "../service/ServicePanel";
+import { useServices } from "../service/useServices";
+import { useAppShell } from "./AppShell";
+import { viewFor, isTerminal, isService } from "./layout";
 import { useWorkspaces } from "./useWorkspaces";
 import { useExitFlush } from "./useExitFlush";
 import { WorkspaceTabs } from "./WorkspaceTabs";
@@ -64,6 +68,22 @@ export function WorkspaceView() {
   );
   const { terminals, update, prepare, addTerminal, closeTerminal } =
     useTerminals({ current, change, dispatch }, editors, locked);
+  const appShell = useAppShell(editors);
+  const books = useServices(items, editors);
+  const book = current && books.get(current.id);
+  useEffect(() => {
+    for (const view of layout.views) {
+      const saved = books.get(view.id)?.saved;
+      if (!saved) continue;
+      for (const { target } of view.tabs) {
+        if (
+          (target.startsWith("config:") || target.startsWith("service:")) &&
+          !saved.services.some((s) => target.endsWith(":" + s.id))
+        )
+          dispatch({ type: "close", id: view.id, target });
+      }
+    }
+  });
   const { sidebarOpen } = layout;
   const group = useRef<HTMLDivElement>(null);
   const separator = useRef<HTMLDivElement>(null);
@@ -142,6 +162,7 @@ export function WorkspaceView() {
               <ul className="p-2 overflow-auto h-[calc(100%-44px)]">
                 {items?.map((item) => {
                   const { expanded } = viewFor(layout, item.id);
+                  const services = books.get(item.id);
                   const selected = current?.id === item.id;
                   return (
                     <li key={item.id}>
@@ -198,6 +219,16 @@ export function WorkspaceView() {
                             <Terminal size={14} />
                             Shell 路径
                           </button>
+                          {services && (
+                            <ServiceRows
+                              book={services}
+                              disabled={busy || locked}
+                              active={selected ? view?.active : undefined}
+                              open={(id, pin) =>
+                                open(item.id, `config:${id}`, pin)
+                              }
+                            />
+                          )}
                         </div>
                       )}
                     </li>
@@ -230,6 +261,8 @@ export function WorkspaceView() {
                 current={current}
                 view={view}
                 busy={busy || locked}
+                states={book?.snapshot?.states}
+                services={book?.saved?.services}
                 terminals={terminals}
                 addTerminal={addTerminal}
                 closeTerminal={closeTerminal}
@@ -237,6 +270,22 @@ export function WorkspaceView() {
                 refresh={refresh}
               />
               <div className="flex flex-col flex-1 overflow-auto">
+                {book?.statusError && (
+                  <div role="alert" className="text-danger px-5 py-2">
+                    {book.statusError}{" "}
+                    <button className="button" onClick={() => book.refresh()}>
+                      重试
+                    </button>
+                  </div>
+                )}
+                {book?.error && !book.saved && tab && isService(tab) && (
+                  <div role="alert" className="text-danger px-5 py-2">
+                    {book.error}{" "}
+                    <button className="button" onClick={() => book.load()}>
+                      重试
+                    </button>
+                  </div>
+                )}
                 {exitError && (
                   <div
                     role="alert"
@@ -290,11 +339,23 @@ export function WorkspaceView() {
                   <ConfigPage
                     key={item.id}
                     current={item}
+                    appShell={appShell}
+                    book={books.get(item.id)}
+                    openService={(id) =>
+                      dispatch({
+                        type: "terminal",
+                        id: item.id,
+                        target: `service:${id}`,
+                      })
+                    }
                     choose={choose}
                     remove={remove}
                     busy={busy || locked}
                     tab={
-                      item.id === current?.id && tab && !isTerminal(tab)
+                      item.id === current?.id &&
+                      tab &&
+                      !isTerminal(tab) &&
+                      !isService(tab)
                         ? tab
                         : undefined
                     }
@@ -311,6 +372,26 @@ export function WorkspaceView() {
                     }
                   />
                 ))}
+                {ready &&
+                  items?.map((item) => {
+                    const services = books.get(item.id);
+                    return (
+                      services &&
+                      viewFor(layout, item.id)
+                        .tabs.filter(isService)
+                        .map(({ target }) => (
+                          <ServicePanel
+                            key={terminalKey(item.id, target)}
+                            book={services}
+                            target={target}
+                            active={
+                              item.id === current?.id && tab?.target === target
+                            }
+                            disabled={busy || locked}
+                          />
+                        ))
+                    );
+                  })}
                 {ready &&
                   items?.flatMap((item) =>
                     viewFor(layout, item.id)

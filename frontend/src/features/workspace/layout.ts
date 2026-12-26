@@ -5,11 +5,16 @@ import {
 } from "../../../bindings/workbench/internal/desktop";
 import type { Tab, View } from "../../../bindings/workbench/internal/store";
 
-export type Target = "workspace" | "shell";
+export type Target = "workspace" | "shell" | `config:${string}`;
 export type ConfigTab = Tab & { target: Target };
 export type TerminalTarget = `terminal:${string}`;
 type TerminalTab = Tab & { target: TerminalTarget };
-type WorkspaceTab = ConfigTab | TerminalTab;
+export type ServiceTarget = `service:${string}`;
+type ServiceTab = Tab & { target: ServiceTarget };
+type WorkspaceTab = ConfigTab | TerminalTab | ServiceTab;
+export function isService(tab: WorkspaceTab): tab is ServiceTab {
+  return tab.target.startsWith("service:");
+}
 export type WorkspaceViewState = Omit<View, "tabs"> & { tabs: WorkspaceTab[] };
 export function isTerminal(tab: WorkspaceTab): tab is TerminalTab {
   return tab.target.startsWith("terminal:");
@@ -22,10 +27,10 @@ function validTab(tab: Tab): tab is WorkspaceTab {
     (tab.target === "workspace" ||
       tab.target === "shell" ||
       (typeof tab.target === "string" &&
-        /^terminal:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+        /^(terminal|service|config):[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
           tab.target,
         ) &&
-        tab.pinned)) &&
+        (tab.pinned || tab.target.startsWith("config:")))) &&
     typeof tab.pinned === "boolean" &&
     Number.isSafeInteger(tab.scrollTop) &&
     tab.scrollTop >= 0
@@ -72,7 +77,7 @@ type Action =
   | { type: "resize"; width: number }
   | { type: "expand"; id: string }
   | { type: "open"; id: string; target: Target; pin?: boolean }
-  | { type: "terminal"; id: string; target: TerminalTarget }
+  | { type: "terminal"; id: string; target: TerminalTarget | ServiceTarget }
   | { type: "activate" | "close"; id: string; target: string }
   | { type: "scroll"; id: string; target: string; top: number };
 
@@ -133,7 +138,8 @@ function reduce(layout: State, action: Action): State {
     case "terminal":
       selected = id;
       active = action.target;
-      tabs.push({ target: action.target, pinned: true, scrollTop: 0 });
+      if (!tabs.some((tab) => tab.target === active))
+        tabs.push({ target: action.target, pinned: true, scrollTop: 0 });
       break;
     case "activate":
       if (!tabs.some((t) => t.target === action.target)) return layout;

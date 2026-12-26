@@ -10,16 +10,20 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"workbench/internal/secret"
 	"workbench/internal/store"
 )
 
 type Registry struct {
-	store *store.Store
+	store   *store.Store
+	secrets credentialStore
+	// 清理任务不能回收尚未提交的条目或启动时正在读取的旧引用。
+	secretMu sync.RWMutex
 	// 将身份检查和写入串行化，避免并发添加别名。检查文件系统时不持有数据库事务。
 	mu sync.Mutex
 }
 
-func New(s *store.Store) *Registry { return &Registry{store: s} }
+func New(s *store.Store) *Registry { return &Registry{store: s, secrets: secret.Keychain{}} }
 
 type Entry struct {
 	ID          string

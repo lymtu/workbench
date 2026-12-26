@@ -2,6 +2,9 @@ import { useLayoutEffect, useRef, useState } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
 import { FolderOpen, Unlink, Terminal } from "lucide-react";
 import type { Workspace } from "../../../bindings/workbench/internal/desktop";
+import { AppShell, type useAppShell } from "./AppShell";
+import { ServiceSettings } from "../service/ServiceSettings";
+import type { WorkspaceServices } from "../service/useServices";
 import type { Editors } from "./useExitFlush";
 import { removalTasks, type Session } from "../terminal/session";
 import { useConfig } from "./useConfig";
@@ -64,7 +67,7 @@ function RemoveReference({
           )}
           {tasks && tasks.length > 0 && (
             <span className="block mb-3 text-warning break-all">
-              将停止以下 {tasks.length} 个终端
+              将停止以下 {tasks.length} 个任务
               {tasks.map((task) => (
                 <span className="block font-mono" key={task.runId}>
                   {task.title}
@@ -98,6 +101,9 @@ export function ConfigPage({
   jump,
   editors,
   onScroll,
+  book,
+  appShell,
+  openService,
 }: {
   current: Workspace;
   busy: boolean;
@@ -106,6 +112,9 @@ export function ConfigPage({
   tab?: ConfigTab;
   jump?: symbol;
   editors: Editors;
+  book?: WorkspaceServices;
+  appShell: ReturnType<typeof useAppShell>;
+  openService: (id: string) => void;
   onScroll: (top: number) => void;
 }) {
   const config = useConfig(current.id, !!tab);
@@ -136,7 +145,7 @@ export function ConfigPage({
     } else {
       page.current.scrollTop = tab.scrollTop;
     }
-  }, [tab?.target, jump]);
+  }, [tab?.target, jump, !!book?.saved]);
   if (!tab) return null;
   return (
     <Tabs.Content
@@ -258,7 +267,11 @@ export function ConfigPage({
               )}
             </div>
           )}
+          <AppShell shell={appShell} disabled={busy} />
         </section>
+        {book && (
+          <ServiceSettings book={book} disabled={busy} open={openService} />
+        )}
       </div>
     </Tabs.Content>
   );

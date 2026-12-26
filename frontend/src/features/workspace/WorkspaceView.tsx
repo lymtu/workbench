@@ -1,5 +1,12 @@
 import { Events } from "../../runtime";
-import { useEffect, useLayoutEffect, useState, useRef } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useRef,
+} from "react";
 import {
   CircleAlert,
   Folder,
@@ -21,10 +28,12 @@ import { ServicePanel } from "../service/ServicePanel";
 import { useServices } from "../service/useServices";
 import { LogWarning } from "./LogSettings";
 import { Settings, useAppShell } from "./AppShell";
-import { viewFor, isTerminal, isService } from "./layout";
+import { viewFor, isTerminal, isService, isConfig } from "./layout";
 import { useWorkspaces } from "./useWorkspaces";
 import { useExitFlush } from "./useExitFlush";
 import { WorkspaceTabs } from "./WorkspaceTabs";
+
+const VCSPage = lazy(() => import("../vcs/VCSPage"));
 
 function Welcome({ add, busy }: { add: () => void; busy: boolean }) {
   return (
@@ -374,6 +383,19 @@ export function WorkspaceView() {
                     打开工作区配置
                   </button>
                 ) : null}
+                {ready && current && tab?.target === "vcs" && (
+                  <Tabs.Content value="vcs" className="flex min-h-0 flex-1">
+                    <Suspense
+                      fallback={
+                        <div className="m-auto text-muted">
+                          正在加载版本管理…
+                        </div>
+                      }
+                    >
+                      <VCSPage key={current.id} id={current.id} />
+                    </Suspense>
+                  </Tabs.Content>
+                )}
                 {items?.map((item) => (
                   <ConfigPage
                     key={item.id}
@@ -392,10 +414,7 @@ export function WorkspaceView() {
                     remove={remove}
                     busy={busy || locked}
                     tab={
-                      item.id === current?.id &&
-                      tab &&
-                      !isTerminal(tab) &&
-                      !isService(tab)
+                      item.id === current?.id && tab && isConfig(tab)
                         ? tab
                         : undefined
                     }

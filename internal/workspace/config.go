@@ -134,7 +134,8 @@ func validateView(v store.View) error {
 		isConfig := tab.Target == "workspace" || tab.Target == "shell" || isScoped
 		if !isConfig {
 			isSession := IsTerminalTarget(tab.Target) || validTarget(tab.Target, "service:")
-			if !tab.IsPinned || !isSession {
+			canPin := isSession || tab.Target == "vcs"
+			if !tab.IsPinned || !canPin {
 				return errors.New("无效的标签")
 			}
 		}

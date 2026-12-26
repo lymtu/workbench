@@ -12,7 +12,11 @@ export type TerminalTarget = `terminal:${string}`;
 type TerminalTab = Tab & { target: TerminalTarget };
 export type ServiceTarget = `service:${string}`;
 type ServiceTab = Tab & { target: ServiceTarget };
-type WorkspaceTab = ConfigTab | TerminalTab | ServiceTab;
+type WorkspaceTab =
+  ConfigTab | TerminalTab | ServiceTab | (Tab & { target: "vcs" });
+export function isConfig(tab: WorkspaceTab): tab is ConfigTab {
+  return !isService(tab) && !isTerminal(tab) && tab.target !== "vcs";
+}
 export function isService(tab: WorkspaceTab): tab is ServiceTab {
   return tab.target.startsWith("service:");
 }
@@ -27,6 +31,7 @@ function validTab(tab: Tab): tab is WorkspaceTab {
     !!tab &&
     (tab.target === "workspace" ||
       tab.target === "shell" ||
+      (tab.target === "vcs" && tab.pinned) ||
       (typeof tab.target === "string" &&
         /^(terminal|service|config|group):[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
           tab.target,
@@ -80,6 +85,7 @@ type Action =
   | { type: "resize"; width: number }
   | { type: "expand"; id: string }
   | { type: "open"; id: string; target: Target; pin?: boolean }
+  | { type: "vcs"; id: string; target: "vcs" }
   | { type: "terminal"; id: string; target: TerminalTarget | ServiceTarget }
   | { type: "activate" | "close"; id: string; target: string }
   | { type: "scroll"; id: string; target: string; top: number };
@@ -140,6 +146,7 @@ function reduce(layout: State, action: Action): State {
       }
       break;
     }
+    case "vcs":
     case "terminal":
       selected = id;
       active = action.target;

@@ -44,3 +44,25 @@ WHERE id=? AND config_version=? RETURNING config_version`,
 	}
 	return c, nil
 }
+
+// VCSConfig 在同一条记录中读取工作区路径和工具偏好。
+func (s *Store) VCSConfig(ctx context.Context, id string) (path, tool string, err error) {
+	row := s.db.QueryRowContext(ctx, "SELECT path,vcs_tool FROM workspaces WHERE id=?", id)
+	if err := row.Scan(&path, &tool); err != nil {
+		return "", "", fmt.Errorf("读取工作区版本配置失败: %w", err)
+	}
+	return path, tool, nil
+}
+
+func (s *Store) SetVCSTool(ctx context.Context, id, tool string) error {
+	result, err := s.db.ExecContext(
+		ctx,
+		"UPDATE workspaces SET vcs_tool=? WHERE id=?",
+		tool,
+		id,
+	)
+	if err != nil {
+		return fmt.Errorf("保存版本工具偏好失败: %w", err)
+	}
+	return checkReference(result)
+}

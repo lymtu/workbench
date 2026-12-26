@@ -7,6 +7,7 @@ export {
 };
 
 export type {
+    Activity,
     Config,
     Layout,
     Terminal,

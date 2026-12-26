@@ -1,11 +1,20 @@
 import { useEffect, useRef } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
-import { Plus, RefreshCw, Pin, X, Terminal, Settings2 } from "lucide-react";
+import {
+  Plus,
+  RefreshCw,
+  Pin,
+  X,
+  Terminal,
+  GitBranch,
+  Settings2,
+} from "lucide-react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { terminalKey, type TerminalState } from "./useTerminals";
 import {
   isTerminal,
   isService,
+  isConfig,
   type TerminalTarget,
   type WorkspaceViewState,
 } from "./layout";
@@ -58,21 +67,24 @@ export function WorkspaceTabs({
                 target === "service:" + s.id || target === "config:" + s.id,
             );
             const run = service && states?.get(service.id);
-            const label = target.startsWith("group:")
-              ? "服务组 · " +
-                (groups?.find((g) => target === "group:" + g.id)?.name ??
-                  "加载中")
-              : service
-                ? isService(tab)
-                  ? (run?.runId && run.title) || service.command
-                  : "配置 · " + service.command
-                : target === "workspace"
-                  ? "工作区配置"
-                  : target === "shell"
-                    ? "Shell 路径"
-                    : state && "session" in state
-                      ? state.session.title
-                      : "终端";
+            const label =
+              target === "vcs"
+                ? "版本管理"
+                : target.startsWith("group:")
+                  ? "服务组 · " +
+                    (groups?.find((g) => target === "group:" + g.id)?.name ??
+                      "加载中")
+                  : service
+                    ? isService(tab)
+                      ? (run?.runId && run.title) || service.command
+                      : "配置 · " + service.command
+                    : target === "workspace"
+                      ? "工作区配置"
+                      : target === "shell"
+                        ? "Shell 路径"
+                        : state && "session" in state
+                          ? state.session.title
+                          : "终端";
             return (
               <div
                 key={target}
@@ -101,8 +113,7 @@ export function WorkspaceTabs({
                         ?.focus();
                   }}
                   onDoubleClick={() =>
-                    !isTerminal(tab) &&
-                    !isService(tab) &&
+                    isConfig(tab) &&
                     dispatch({
                       type: "open",
                       id: current.id,
@@ -111,9 +122,11 @@ export function WorkspaceTabs({
                     })
                   }
                 >
-                  {target === "workspace" ||
-                  target.startsWith("config:") ||
-                  target.startsWith("group:") ? (
+                  {target === "vcs" ? (
+                    <GitBranch size={15} />
+                  ) : target === "workspace" ||
+                    target.startsWith("config:") ||
+                    target.startsWith("group:") ? (
                     <Settings2 size={15} />
                   ) : (
                     <Terminal size={15} />
@@ -125,7 +138,7 @@ export function WorkspaceTabs({
                   >
                     {label}
                   </span>
-                  {pinned && !isTerminal(tab) && !isService(tab) && (
+                  {pinned && isConfig(tab) && (
                     <Pin size={12} className="text-muted" aria-label="已固定" />
                   )}
                 </Tabs.Trigger>
@@ -176,6 +189,16 @@ export function WorkspaceTabs({
               >
                 <Terminal size={15} />
                 终端
+              </Menu.Item>
+              <Menu.Item
+                disabled={busy || !current.available}
+                className="flex items-center gap-2 rounded-md px-3 py-1.5 outline-none cursor-pointer data-highlighted:bg-selected data-disabled:text-muted data-disabled:cursor-default"
+                onSelect={() =>
+                  dispatch({ type: "vcs", id: current.id, target: "vcs" })
+                }
+              >
+                <GitBranch size={15} />
+                版本管理
               </Menu.Item>
             </Menu.Content>
           </Menu.Portal>

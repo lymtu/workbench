@@ -5,6 +5,11 @@
 // @ts-ignore: Unused imports
 import * as store$0 from "../store/models.js";
 
+export interface Activity {
+    "active": boolean;
+    "epoch": number;
+}
+
 export interface Config {
     "version": number;
     "shell": string;

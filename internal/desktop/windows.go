@@ -18,6 +18,7 @@ type Windows struct {
 	mu        sync.Mutex
 	listening bool
 	pending   *application.CustomEvent
+	activity  windowActivity
 }
 
 func NewWindows(app *application.App) *Windows {
@@ -40,6 +41,16 @@ func NewWindows(app *application.App) *Windows {
 			DisableResize:   true,
 			Width:           360, Height: 480,
 		}),
+	}
+	for _, event := range []events.WindowEventType{
+		events.Common.WindowFocus, events.Common.WindowLostFocus,
+		events.Common.WindowMinimise, events.Common.WindowUnMinimise,
+		events.Common.WindowShow, events.Common.WindowHide,
+	} {
+		w.Main.OnWindowEvent(event, func(*application.WindowEvent) {
+			w.activity.observe(event, w.isActive)
+			send(w.Main, "desktop:activity", nil)
+		})
 	}
 	w.Main.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		e.Cancel()
@@ -86,6 +97,38 @@ func (w *Windows) installTray() {
 		toggle.SetLabel(label)
 		tray.OpenMenu()
 	})
+}
+
+type Activity struct {
+	IsActive bool   `json:"active"`
+	Epoch    uint64 `json:"epoch"`
+}
+
+type windowActivity struct {
+	mu    sync.Mutex
+	state Activity
+}
+
+// 失焦等事件到达时主窗口可能已恢复。先保留这次中断，即使前端错过非活动快照也能辨认恢复。
+func (a *windowActivity) observe(event events.WindowEventType, isActive func() bool) Activity {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	switch event {
+	case events.Common.WindowLostFocus, events.Common.WindowMinimise, events.Common.WindowHide:
+		a.state.IsActive = false
+	default:
+		active := isActive()
+		if active && !a.state.IsActive {
+			a.state.Epoch++
+		}
+		a.state.IsActive = active
+	}
+	return a.state
+}
+
+func (w *Windows) isActive() bool {
+	return w.visible() && w.Main.IsFocused()
 }
 
 func (w *Windows) visible() bool {

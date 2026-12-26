@@ -21,6 +21,7 @@
 
 - 添加、重新定位、移除引用及保存服务配置成功后，通过 `workspace:changed` 提醒简览重新查询。简览显示时收到 `tray:show`。运行变化通过 `service:changed` 通知两个窗口。
 - `ShowMain(workspaceID)` 打开主面板并发送 `desktop:show`。非空 ID 另发 `desktop:open`。右键设置发送 `desktop:settings`。主窗口注册监听前只保留最后一次导航请求。隐藏主窗口时发送 `desktop:hide`。
+- 主窗口聚焦或失焦、最小化或恢复、显示或隐藏的窗口事件触发 `desktop:activity`，仅通知主窗口。桌面端在通知前记录失焦、最小化和隐藏。首次确认主窗口可见、未最小化且聚焦时及每次恢复活动时，活动代次递增一次。连续活动通知共用同一代次。[版本查询](vcs.md)在执行前再次核对。
 - `Quit()` 请求系统退出。保存请求和超时通知只发送到主窗口，Go 通过 Wails 的调用窗口核对回执。只有主窗口可以连接[终端流](terminal-bridge.md#字节流)。
 
 ## 验证

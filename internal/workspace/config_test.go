@@ -57,6 +57,7 @@ func TestSaveConfig(t *testing.T) {
 func TestSaveLayout(t *testing.T) {
 	ctx := t.Context()
 	r, id := newTestWorkspace(t)
+	vcs := store.Tab{Target: "vcs", IsPinned: true}
 	empty := store.View{ID: id, Tabs: []store.Tab{}}
 	initial := store.Layout{Selected: id, SidebarWidth: 160, Views: []store.View{empty}}
 	if err := r.SaveLayout(ctx, initial); err != nil {
@@ -64,6 +65,10 @@ func TestSaveLayout(t *testing.T) {
 	}
 	view := func(active string, tabs ...store.Tab) store.Layout {
 		return store.Layout{SidebarWidth: 640, Views: []store.View{{ID: id, Active: active, Tabs: tabs}}}
+	}
+	pinned := view("vcs", vcs)
+	if err := r.SaveLayout(ctx, pinned); err != nil {
+		t.Fatal(err)
 	}
 	shell := store.Tab{Target: "shell"}
 	for name, invalid := range map[string]store.Layout{
@@ -76,6 +81,8 @@ func TestSaveLayout(t *testing.T) {
 		"duplicate view":    {SidebarWidth: 260, Views: []store.View{empty, empty}},
 		"unknown target":    view("other", store.Tab{Target: "other"}),
 		"duplicate tab":     view("shell", shell, store.Tab{Target: "shell", IsPinned: true}),
+		"vcs preview":       view("vcs", store.Tab{Target: "vcs"}),
+		"duplicate vcs":     view("vcs", vcs, vcs),
 		"two previews":      view("shell", shell, store.Tab{Target: "workspace"}),
 		"missing active":    view("workspace", shell),
 		"negative scroll":   view("shell", store.Tab{Target: "shell", ScrollTop: -1}),
@@ -84,7 +91,7 @@ func TestSaveLayout(t *testing.T) {
 			if err := r.SaveLayout(ctx, invalid); err == nil {
 				t.Fatal("accepted invalid layout")
 			}
-			if got, err := r.Layout(ctx); err != nil || !reflect.DeepEqual(got, initial) {
+			if got, err := r.Layout(ctx); err != nil || !reflect.DeepEqual(got, pinned) {
 				t.Fatalf("failed write changed layout %+v, %v", got, err)
 			}
 		})

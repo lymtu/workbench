@@ -85,8 +85,16 @@ PRAGMA user_version = 2;`)
 		}
 		fallthrough
 	case 4:
-		return migrateLogs(ctx, tx)
+		if err := migrateLogs(ctx, tx); err != nil {
+			return err
+		}
+		fallthrough
 	case 5:
+		_, err := tx.ExecContext(ctx, `ALTER TABLE workspaces ADD COLUMN vcs_tool TEXT NOT NULL
+ DEFAULT '' CHECK(vcs_tool IN ('','git','jj'));
+PRAGMA user_version = 6;`)
+		return err
+	case 6:
 		return nil
 	default:
 		return fmt.Errorf("不支持的数据库版本 %d", version)

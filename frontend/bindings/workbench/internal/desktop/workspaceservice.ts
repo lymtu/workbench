@@ -11,6 +11,12 @@ import * as service$0 from "../service/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as store$0 from "../store/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as vcs$0 from "../vcs/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as workspace$0 from "../workspace/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -130,6 +136,10 @@ export function Services(id: string): $CancellablePromise<store$0.Services> {
     return $Call.ByID(3709527981, id);
 }
 
+export function SetVCSTool(id: string, tool: string): $CancellablePromise<void> {
+    return $Call.ByID(1037001839, id, tool);
+}
+
 export function ShowMain(workspaceID: string): $CancellablePromise<void> {
     return $Call.ByID(1389641089, workspaceID);
 }
@@ -155,4 +165,24 @@ export function StopService(id: string, serviceID: string): $CancellablePromise<
  */
 export function TraySnapshot(): $CancellablePromise<$models.TraySnapshot> {
     return $Call.ByID(1522872301);
+}
+
+export function VCSActivity(): $CancellablePromise<$models.Activity> {
+    return $Call.ByID(4161114574);
+}
+
+export function VCSFiles(id: string, tool: string, commit: string): $CancellablePromise<vcs$0.File[] | null> {
+    return $Call.ByID(504147958, id, tool, commit);
+}
+
+export function VCSHistory(id: string, tool: string, all: boolean): $CancellablePromise<vcs$0.History> {
+    return $Call.ByID(1360257713, id, tool, all);
+}
+
+export function VCSPatch(id: string, tool: string, commit: string, file: vcs$0.File): $CancellablePromise<vcs$0.Patch> {
+    return $Call.ByID(1334646003, id, tool, commit, file);
+}
+
+export function VCSTools(id: string): $CancellablePromise<workspace$0.VCSTools> {
+    return $Call.ByID(96369486, id);
 }

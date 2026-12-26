@@ -44,6 +44,13 @@ func TestMigrateWorkspace(t *testing.T) {
 	if refs[0] != (Reference{ID: "original", Path: "/project"}) {
 		t.Fatalf("reference changed %+v", refs[0])
 	}
+	path, tool, err := db.VCSConfig(ctx, "original")
+	if err != nil || path != "/project" {
+		t.Fatalf("migrated path %q, %v", path, err)
+	}
+	if tool != "" {
+		t.Fatalf("unexpected preference %q", tool)
+	}
 	if got, err := db.Config(ctx, "original"); err != nil || got != (Config{}) {
 		t.Fatalf("migrated config %+v, %v", got, err)
 	}

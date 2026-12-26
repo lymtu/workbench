@@ -1499,3 +1499,46 @@ it("日志限制输入停顿不会触发清理，失焦或关闭设置保存完�
     maxMB: 150,
   });
 });
+
+vi.mock("../vcs/VCSPage", () => ({
+  default: ({ id }: { id: string }) => <span>历史 · {id}</span>,
+}));
+it("新建版本标签保留配置预览，同工作区复用，恢复时只挂载活动工作区的版本页", async () => {
+  service.List.mockResolvedValue([a, b]);
+  const page = render(<WorkspaceView />);
+  await screen.findByText(a.path);
+  for (let i = 0; i < 2; i++) {
+    fireEvent.keyDown(screen.getByRole("button", { name: "新建标签" }), {
+      key: "Enter",
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "版本管理" }));
+    await screen.findByText("历史 · 1");
+  }
+  screen.getByRole("tab", { name: "版本管理", selected: true });
+  screen.getByRole("tab", { name: "工作区配置", selected: false });
+  expect(service.SaveLayout.mock.calls.at(-1)?.[0].views?.[0]?.tabs).toEqual([
+    { target: "workspace", pinned: false, scrollTop: 0 },
+    { target: "vcs", pinned: true, scrollTop: 0 },
+  ]);
+  page.unmount();
+  service.Layout.mockResolvedValue({
+    sidebarOpen: true,
+    sidebarWidth: 260,
+    selected: b.id,
+    views: [a, b].map(({ id }) => ({
+      id,
+      active: "vcs",
+      expanded: false,
+      tabs: [{ target: "vcs", pinned: true, scrollTop: 0 }],
+    })),
+  });
+  render(<WorkspaceView />);
+  await screen.findByText("历史 · 2");
+  expect(screen.queryByText("历史 · 1")).toBeNull();
+  await act(async () => handlers.get("desktop:open")?.({ data: a.id }));
+  await screen.findByText("历史 · 1");
+  expect(screen.queryByText("历史 · 2")).toBeNull();
+  click("关闭 版本管理");
+  expect(screen.queryByText("历史 · 1")).toBeNull();
+  expect(service.OpenTerminal).not.toHaveBeenCalled();
+});

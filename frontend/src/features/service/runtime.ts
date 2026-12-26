@@ -1,6 +1,7 @@
 import { validate } from "uuid";
 import type {
   Snapshot,
+  MemberResult,
   State,
 } from "../../../bindings/workbench/internal/service";
 
@@ -57,4 +58,21 @@ export function readSnapshot(snapshot: Snapshot) {
     states.set(state.id, state);
   }
   return { version: snapshot.version, states };
+}
+
+export function memberFailures(results: MemberResult[] | null, ids: string[]) {
+  const remaining = new Set(ids);
+  const failures = new Map<string, string>();
+  if (!Array.isArray(results) || results.length !== remaining.size)
+    throw new Error("服务组操作结果不完整");
+  for (const result of results) {
+    if (
+      !result ||
+      !remaining.delete(result.serviceId) ||
+      typeof result.error !== "string"
+    )
+      throw new Error("服务组操作结果无效");
+    if (result.error) failures.set(result.serviceId, result.error);
+  }
+  return failures;
 }

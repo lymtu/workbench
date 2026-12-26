@@ -149,7 +149,7 @@ func prepareServices(root string, c *store.Services, prev store.Services) error 
 			return err
 		}
 	}
-	return nil
+	return prepareGroups(c, prev, existing)
 }
 
 func prepareEnv(env *store.Environment, prev store.Environment) error {

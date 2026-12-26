@@ -1,6 +1,7 @@
 import { validate } from "uuid";
 import type {
   Services,
+  Group,
   Service,
   Environment,
   Variable,
@@ -11,10 +12,12 @@ export type Definition = Omit<Service, "environment"> & {
   key: string;
   environment: Env;
 };
+export type GroupDraft = Group & { key: string; serviceIds: string[] };
 export type Draft = {
   version: number;
   environment: Env;
   services: Definition[];
+  groups: GroupDraft[];
 };
 
 function environment(input: Environment): Env {
@@ -44,6 +47,7 @@ export function readConfiguration(input: Services): Draft {
     !input ||
     !Number.isSafeInteger(input.version) ||
     input.version < 0 ||
+    (input.groups !== null && !Array.isArray(input.groups)) ||
     (input.services !== null && !Array.isArray(input.services))
   )
     throw new Error("服务配置数据无效");
@@ -66,7 +70,25 @@ export function readConfiguration(input: Services): Draft {
     ids.add(s.id);
     return { ...s, key: s.id, environment: environment(s.environment) };
   });
+  const groupIds = new Set<string>();
+  const groups = (input.groups ?? []).map((group) => {
+    if (
+      !group ||
+      !validate(group.id) ||
+      groupIds.has(group.id) ||
+      typeof group.name !== "string" ||
+      !group.name.trim() ||
+      (group.serviceIds !== null &&
+        (!Array.isArray(group.serviceIds) ||
+          new Set(group.serviceIds).size !== group.serviceIds.length ||
+          group.serviceIds.some((id) => !ids.has(id))))
+    )
+      throw new Error("服务组数据无效");
+    groupIds.add(group.id);
+    return { ...group, key: group.id, serviceIds: group.serviceIds ?? [] };
+  });
   return {
+    groups,
     version: input.version,
     environment: environment(input.environment),
     services,
@@ -105,6 +127,8 @@ export function draftError(draft: Draft) {
     const error = envError(s.environment);
     if (error) return prefix + error;
   }
+  if (draft.groups.some((group) => !group.name.trim()))
+    return "请输入服务组名称";
   return "";
 }
 
@@ -124,6 +148,13 @@ function reconcileEnv(current: Env, sent: Env, saved: Env): Env {
 export function reconcile(current: Draft, sent: Draft, saved: Draft): Draft {
   if (
     saved.version !== sent.version + 1 ||
+    saved.groups.length !== sent.groups.length ||
+    sent.groups.some(
+      (g, i) =>
+        (g.id && g.id !== saved.groups[i].id) ||
+        g.serviceIds.length !== saved.groups[i].serviceIds.length ||
+        g.serviceIds.some((id, j) => id !== saved.groups[i].serviceIds[j]),
+    ) ||
     saved.services.length !== sent.services.length ||
     sent.services.some((s, i) => s.id && s.id !== saved.services[i].id)
   )
@@ -135,6 +166,16 @@ export function reconcile(current: Draft, sent: Draft, saved: Draft): Draft {
       sent.environment,
       saved.environment,
     ),
+    groups: current.groups.map((group) => {
+      const i = sent.groups.findIndex((prev) => prev.key === group.key);
+      if (i < 0) return group;
+      const result = saved.groups[i];
+      return {
+        ...group,
+        id: result.id,
+        name: group.name === sent.groups[i].name ? result.name : group.name,
+      };
+    }),
     services: current.services.map((s) => {
       const i = sent.services.findIndex((prev) => prev.key === s.key);
       if (i < 0) return s;

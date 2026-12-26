@@ -130,7 +130,8 @@ func validateView(v store.View) error {
 	targets := map[string]bool{}
 	var hasPreview bool
 	for _, tab := range v.Tabs {
-		isConfig := tab.Target == "workspace" || tab.Target == "shell" || validTarget(tab.Target, "config:")
+		isScoped := validTarget(tab.Target, "config:") || validTarget(tab.Target, "group:")
+		isConfig := tab.Target == "workspace" || tab.Target == "shell" || isScoped
 		if !isConfig {
 			isSession := IsTerminalTarget(tab.Target) || validTarget(tab.Target, "service:")
 			if !tab.IsPinned || !isSession {

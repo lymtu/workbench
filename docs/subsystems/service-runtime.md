@@ -1,6 +1,6 @@
 # 单服务运行时
 
-[工作区编排](../../internal/workbench/services.go) 在启动前核对服务是否属于指定工作区。[服务管理器](../../internal/service/manager.go) 按工作区和服务 ID 保存运行状态。标签、窗口和进程各有独立生命周期。应用冷启动时运行表为空，恢复服务标签不会执行命令。
+[工作区编排](../../internal/workbench/services.go) 在启动前核对服务是否属于指定工作区。[服务管理器](../../internal/service/manager.go) 按工作区和服务 ID 保存运行状态。[服务组](service-groups.md)复用这里的实例和重试任务。标签、窗口和进程各有独立生命周期。应用冷启动时运行表为空，恢复服务标签不会执行命令。
 
 ## 启动与状态
 

@@ -106,8 +106,16 @@ export function Services(id: string): $CancellablePromise<store$0.Services> {
     return $Call.ByID(3709527981, id);
 }
 
+export function StartGroup(id: string, groupID: string): $CancellablePromise<service$0.MemberResult[] | null> {
+    return $Call.ByID(850167038, id, groupID);
+}
+
 export function StartService(id: string, serviceID: string): $CancellablePromise<void> {
     return $Call.ByID(2766010138, id, serviceID);
+}
+
+export function StopGroup(id: string, groupID: string): $CancellablePromise<service$0.MemberResult[] | null> {
+    return $Call.ByID(1828060932, id, groupID);
 }
 
 export function StopService(id: string, serviceID: string): $CancellablePromise<void> {

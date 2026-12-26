@@ -331,3 +331,63 @@ func TestServiceLayout(t *testing.T) {
 	}
 	check()
 }
+
+func TestServiceGroups(t *testing.T) {
+	r, id, _ := newServiceWorkspace(t)
+	ctx := t.Context()
+	save := func(c store.Services) store.Services {
+		t.Helper()
+		cfg, err := r.SaveServices(ctx, id, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	cfg := save(store.Services{Services: []store.Service{{Command: "one"}, {Command: "two"}}})
+	one, two := cfg.Services[0].ID, cfg.Services[1].ID
+	cfg.Groups = []store.Group{{Name: "z", ServiceIDs: []string{two, one}}, {Name: "a"}}
+	cfg = save(cfg)
+	if got, err := r.Services(ctx, id); err != nil || !reflect.DeepEqual(got, cfg) {
+		t.Fatal(got, err)
+	}
+	g := cfg.Groups[0]
+	for _, groups := range [][]store.Group{
+		{g, g}, {{ID: "unknown", Name: "unknown"}}, {{Name: " "}},
+		{{Name: "bad", ServiceIDs: []string{"unknown"}}}, {{Name: "bad", ServiceIDs: []string{one, one}}},
+	} {
+		bad := cfg
+		bad.Groups = groups
+		if _, err := r.SaveServices(ctx, id, bad); err == nil {
+			t.Fatal("accepted", bad)
+		}
+	}
+	cfg.Services = cfg.Services[:1]
+	cfg = save(cfg)
+	if !slices.Equal(cfg.Groups[0].ServiceIDs, []string{one}) {
+		t.Fatal(cfg)
+	}
+	target := "group:" + g.ID
+	layout := store.Layout{SidebarWidth: 260, Views: []store.View{{ID: id, Active: target, Tabs: []store.Tab{{Target: target}}}}}
+	if err := r.SaveLayout(ctx, layout); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.Layout(ctx); err != nil || !reflect.DeepEqual(got, layout) {
+		t.Fatal(got, err)
+	}
+	cfg.Groups = cfg.Groups[1:]
+	save(cfg)
+	check := func() {
+		got, err := r.Layout(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Views[0].Active != "" || len(got.Views[0].Tabs) != 0 {
+			t.Fatal(got)
+		}
+	}
+	check()
+	if err := r.SaveLayout(ctx, layout); err != nil {
+		t.Fatal(err)
+	}
+	check()
+}

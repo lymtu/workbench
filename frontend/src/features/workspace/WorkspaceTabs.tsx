@@ -17,6 +17,7 @@ type Props = Pick<
 > & {
   view?: WorkspaceViewState;
   states?: Map<string, { title: string; runId: string }>;
+  groups?: { id: string; name: string }[];
   services?: { id: string; command: string }[];
   terminals: Map<string, TerminalState>;
   addTerminal: () => void;
@@ -31,6 +32,7 @@ export function WorkspaceTabs({
   view,
   terminals,
   services,
+  groups,
   states,
   addTerminal,
   closeTerminal,
@@ -56,17 +58,21 @@ export function WorkspaceTabs({
                 target === "service:" + s.id || target === "config:" + s.id,
             );
             const run = service && states?.get(service.id);
-            const label = service
-              ? isService(tab)
-                ? (run?.runId && run.title) || service.command
-                : "配置 · " + service.command
-              : target === "workspace"
-                ? "工作区配置"
-                : target === "shell"
-                  ? "Shell 路径"
-                  : state && "session" in state
-                    ? state.session.title
-                    : "终端";
+            const label = target.startsWith("group:")
+              ? "服务组 · " +
+                (groups?.find((g) => target === "group:" + g.id)?.name ??
+                  "加载中")
+              : service
+                ? isService(tab)
+                  ? (run?.runId && run.title) || service.command
+                  : "配置 · " + service.command
+                : target === "workspace"
+                  ? "工作区配置"
+                  : target === "shell"
+                    ? "Shell 路径"
+                    : state && "session" in state
+                      ? state.session.title
+                      : "终端";
             return (
               <div
                 key={target}
@@ -105,7 +111,9 @@ export function WorkspaceTabs({
                     })
                   }
                 >
-                  {target === "workspace" || target.startsWith("config:") ? (
+                  {target === "workspace" ||
+                  target.startsWith("config:") ||
+                  target.startsWith("group:") ? (
                     <Settings2 size={15} />
                   ) : (
                     <Terminal size={15} />

@@ -49,6 +49,8 @@ type Manager struct {
 }
 
 type entry struct {
+	groups  map[string]bool
+	waiters []chan error
 	state   State
 	session *terminal.Session
 	// 非空时表示待确认的托管任务，包括启动和重试间隔。
@@ -107,10 +109,18 @@ func (m *Manager) Lookup(runID string) *terminal.Session {
 func (m *Manager) Start(ctx context.Context, key Key, restart bool) <-chan error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.start(ctx, key, restart)
+}
+
+func (m *Manager) start(ctx context.Context, key Key, restart bool) <-chan error {
 	r := &request{ctx: ctx, result: make(chan error, 1)}
 	e := m.entries[key]
 	if e == nil {
-		e = &entry{state: State{ID: key.ID, Warnings: []string{}}}
+		e = &entry{
+			groups:  map[string]bool{},
+			waiters: []chan error{},
+			state:   State{ID: key.ID, Warnings: []string{}},
+		}
 		m.entries[key] = e
 	}
 	switch {
@@ -158,6 +168,13 @@ func (m *Manager) launch(ctx context.Context, key Key, r *request) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	e := m.entries[key]
+	finish := func(err error) {
+		r.result <- err
+		for _, waiter := range e.waiters {
+			waiter <- err
+		}
+		e.waiters = []chan error{}
+	}
 	e.cancel()
 	e.cancel = nil
 	if cfg.Command != "" {
@@ -165,7 +182,7 @@ func (m *Manager) launch(ctx context.Context, key Key, r *request) {
 	}
 	e.state.Warnings = append([]string{}, cfg.Warnings...)
 	if err != nil {
-		r.result <- err
+		finish(err)
 		if e.stopping != nil {
 			m.stopped(key, e)
 			return
@@ -180,14 +197,14 @@ func (m *Manager) launch(ctx context.Context, key Key, r *request) {
 	e.state.RunID = session.ID()
 	e.state.RunStart = session.RunStart()
 	if e.stopping != nil {
-		r.result <- context.Canceled
+		finish(context.Canceled)
 		go m.terminate(key, session)
 		return
 	}
 	e.state.Status = "running"
 	e.taskID = session.ID()
 	m.changed(key)
-	r.result <- nil
+	finish(nil)
 	cfg.Env = []string{}
 	go m.wait(
 		key,
@@ -241,22 +258,32 @@ func (m *Manager) schedule(key Key, e *entry, delay time.Duration) {
 
 func (m *Manager) Stop(ctx context.Context, key Key) error {
 	m.mu.Lock()
+	stopping := m.requestStop(key)
+	m.mu.Unlock()
+	return stopping.wait(ctx)
+}
+
+func (m *Manager) requestStop(key Key) *shutdown {
 	e := m.entries[key]
 	if e == nil || e.taskID == "" {
-		m.mu.Unlock()
 		return nil
 	}
 	if e.next != nil {
 		e.next.result <- context.Canceled
 		e.next = nil
 	}
-	stopping := m.stop(key, e)
-	m.mu.Unlock()
+	return m.stop(key, e)
+}
+
+func (s *shutdown) wait(ctx context.Context) error {
+	if s == nil {
+		return nil
+	}
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
-	case <-stopping.done:
-		return stopping.err
+	case <-s.done:
+		return s.err
 	}
 }
 

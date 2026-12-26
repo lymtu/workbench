@@ -13,7 +13,10 @@ import type {
   Layout,
 } from "../../../bindings/workbench/internal/desktop";
 import type { Services } from "../../../bindings/workbench/internal/store";
-import type { Snapshot } from "../../../bindings/workbench/internal/service";
+import type {
+  Snapshot,
+  MemberResult,
+} from "../../../bindings/workbench/internal/service";
 import { WorkspaceView } from "./WorkspaceView";
 
 const service = vi.hoisted(() => ({
@@ -23,6 +26,8 @@ const service = vi.hoisted(() => ({
   SaveServices: vi.fn<(id: string, c: Services) => Promise<Services>>(),
   ServiceStates: vi.fn<(id: string) => Promise<Snapshot>>(),
   ChooseServiceDirectory: vi.fn<() => Promise<string>>(),
+  StartGroup: vi.fn<() => Promise<MemberResult[]>>(),
+  StopGroup: vi.fn<() => Promise<MemberResult[]>>(),
   StartService: vi.fn<() => Promise<void>>(),
   StopService: vi.fn<() => Promise<void>>(),
   RestartService: vi.fn<() => Promise<void>>(),
@@ -71,6 +76,7 @@ beforeEach(() => {
   service.Services.mockResolvedValue({
     version: 0,
     environment: { files: [], variables: [] },
+    groups: [],
     services: [],
   });
   service.ServiceStates.mockResolvedValue({ version: 0, states: [] });
@@ -770,6 +776,7 @@ it("在其他工作区启停服务不改变当前标签，配置可以固定，�
   service.Services.mockImplementation(async (id) => ({
     version: 0,
     environment,
+    groups: [],
     services: id === b.id ? [definition] : [],
   }));
   render(<WorkspaceView />);
@@ -813,6 +820,7 @@ it("恢复服务标签不创建进程，运行状态变更读取快照，焦点�
   service.Services.mockResolvedValue({
     version: 0,
     environment,
+    groups: [],
     services: [definition],
   });
   const target = "service:" + serviceID;
@@ -886,15 +894,17 @@ it("仅填命令创建服务，慢写入后的编辑复用新 ID，启动前先�
   expect(service.SaveServices).toHaveBeenCalledWith(a.id, {
     version: 0,
     environment,
+    groups: [],
     services: [{ ...definition, id: "" }],
   });
   fill("启动命令 1", "pnpm start");
   await act(async () =>
-    finish({ version: 1, environment, services: [definition] }),
+    finish({ version: 1, environment, groups: [], services: [definition] }),
   );
   expect(service.SaveServices).toHaveBeenLastCalledWith(a.id, {
     version: 1,
     environment,
+    groups: [],
     services: [{ ...definition, command: "pnpm start" }],
   });
   fill("应用默认 Shell", "/bin/zsh");
@@ -917,6 +927,7 @@ it("敏感值保存失败可重试，成功后清空输入，后续只传已设�
   service.SaveServices.mockRejectedValueOnce(new Error("钥匙串拒绝访问"))
     .mockResolvedValueOnce({
       version: 1,
+      groups: [],
       services: [],
       environment: { files: [], variables: [secret] },
     })
@@ -950,6 +961,7 @@ it("敏感值输入中途暂停不覆盖钥匙串，失焦时写入完整值", a
   service.List.mockResolvedValue([a]);
   service.SaveServices.mockResolvedValue({
     version: 1,
+    groups: [],
     services: [],
     environment: {
       files: [],
@@ -983,11 +995,17 @@ it("删除服务失败保留标签，重试成功后只清除对应配置和终�
   service.Services.mockResolvedValue({
     version: 0,
     environment,
+    groups: [],
     services: [definition],
   });
   service.SaveServices.mockRejectedValueOnce(
     new Error("有运行中的服务"),
-  ).mockResolvedValueOnce({ version: 1, environment, services: [] });
+  ).mockResolvedValueOnce({
+    version: 1,
+    environment,
+    groups: [],
+    services: [],
+  });
   render(<WorkspaceView />);
   await screen.findByText("已保存");
   click("展开 alpha");
@@ -1002,4 +1020,242 @@ it("删除服务失败保留标签，重试成功后只清除对应配置和终�
   expect(screen.getAllByRole("tab")).toHaveLength(1);
   screen.getByRole("tab", { name: "工作区配置", selected: true });
   expect(service.StopService).not.toHaveBeenCalled();
+});
+
+const apiDefinition = {
+  ...definition,
+  id: "8c467fd4-561c-4031-b2e8-80530e74810c",
+  command: "go run .",
+};
+const devGroup = {
+  id: "cd39458d-fd6a-4d10-8b2e-28b6d7e1210f",
+  name: "本地开发",
+  serviceIds: [serviceID, apiDefinition.id],
+};
+const groupConfig = {
+  version: 0,
+  environment,
+  services: [definition, apiDefinition],
+  groups: [devGroup],
+};
+const results = devGroup.serviceIds.map((serviceId) => ({
+  serviceId,
+  error: "",
+}));
+const apiState = {
+  ...state,
+  id: apiDefinition.id,
+  title: apiDefinition.command,
+};
+
+it("跨工作区组操作不跳转，部分失败可单独重试，按钮随运行数变化", async () => {
+  service.List.mockResolvedValue([a, b]);
+  service.Services.mockImplementation(async (id) =>
+    id === b.id ? groupConfig : { ...groupConfig, groups: [], services: [] },
+  );
+  service.StartGroup.mockResolvedValue([
+    results[0],
+    { ...results[1], error: "命令不可用" },
+  ]);
+  service.StopGroup.mockResolvedValue(results);
+  render(<WorkspaceView />);
+  await screen.findByText("已保存");
+  click("展开 beta");
+  expect(screen.queryByLabelText("停止服务组 本地开发")).toBeNull();
+  service.ServiceStates.mockResolvedValueOnce({ version: 1, states: [state] });
+  await act(async () => click("启动服务组 本地开发"));
+  expect(service.StartGroup).toHaveBeenCalledWith(b.id, devGroup.id);
+  screen.getByText("命令不可用");
+  screen.getByLabelText("启动服务组 本地开发");
+  screen.getByLabelText("停止服务组 本地开发");
+  service.ServiceStates.mockResolvedValueOnce({
+    version: 2,
+    states: [state, apiState],
+  });
+  await act(async () => click("启动 go run ."));
+  expect(service.StartService).toHaveBeenCalledWith(b.id, apiDefinition.id);
+  expect(screen.queryByText("命令不可用")).toBeNull();
+  expect(screen.queryByLabelText("启动服务组 本地开发")).toBeNull();
+  service.ServiceStates.mockResolvedValueOnce({
+    version: 3,
+    states: [apiState],
+  });
+  await act(async () => click("停止服务组 本地开发"));
+  expect(service.StopGroup).toHaveBeenCalledWith(b.id, devGroup.id);
+  screen.getByText("1/2");
+  service.StartGroup.mockResolvedValueOnce(results);
+  service.ServiceStates.mockResolvedValueOnce({
+    version: 4,
+    states: [state, apiState],
+  });
+  await act(async () => click("启动服务组 本地开发"));
+  expect(service.StartGroup).toHaveBeenCalledTimes(2);
+  screen.getByText(a.path);
+  screen.getByRole("tab", { selected: true, name: "工作区配置" });
+});
+
+it("冷启动恢复组配置不执行命令，可固定、定位成员并删除组保留服务", async () => {
+  service.List.mockResolvedValue([a]);
+  service.Services.mockResolvedValue(groupConfig);
+  service.SaveServices.mockImplementation(async (_, c) => ({
+    ...c,
+    version: c.version + 1,
+  }));
+  const target = "group:" + devGroup.id;
+  service.Layout.mockResolvedValue({
+    sidebarOpen: true,
+    sidebarWidth: 260,
+    selected: a.id,
+    views: [
+      {
+        id: a.id,
+        active: target,
+        expanded: true,
+        tabs: [{ target, pinned: false, scrollTop: 30 }],
+      },
+    ],
+  });
+  render(<WorkspaceView />);
+  await screen.findByRole("tab", { name: "服务组 · 本地开发", selected: true });
+  fireEvent.doubleClick(
+    screen.getByRole("button", { name: "服务组 本地开发" }),
+  );
+  click("定位服务 pnpm dev");
+  screen.getByRole("tab", { name: "配置 · pnpm dev", selected: true });
+  expect(screen.getAllByRole("tab")).toHaveLength(2);
+  click("服务组 本地开发");
+  click("删除服务组");
+  click("确认删除");
+  await act(async () => exit());
+  expect(service.SaveServices).toHaveBeenCalledWith(a.id, {
+    ...groupConfig,
+    groups: [],
+  });
+  expect(screen.getAllByRole("tab")).toHaveLength(1);
+  expect(service.StartGroup).not.toHaveBeenCalled();
+  expect(service.StopGroup).not.toHaveBeenCalled();
+  expect(service.StartService).not.toHaveBeenCalled();
+  expect(service.StopService).not.toHaveBeenCalled();
+});
+
+it("创建组期间添加成员，保留新 ID 和后续编辑，删除服务同步移除引用", async () => {
+  service.List.mockResolvedValue([a]);
+  service.Services.mockResolvedValue({
+    ...groupConfig,
+    services: [definition],
+    groups: [],
+  });
+  let finish: (value: Services) => void = () => {};
+  service.SaveServices.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  ).mockImplementation(async (_, c) => ({ ...c, version: c.version + 1 }));
+  render(<WorkspaceView />);
+  await screen.findByText("已保存");
+  click("添加服务组");
+  const name = screen.getByLabelText("服务组名称");
+  fireEvent.change(name, { target: { value: devGroup.name } });
+  fireEvent.blur(name);
+  const first = service.SaveServices.mock.calls[0][1];
+  expect(first.groups).toEqual([
+    { name: devGroup.name, id: "", serviceIds: [] },
+  ]);
+  fireEvent.change(screen.getByLabelText("添加成员"), {
+    target: { value: serviceID },
+  });
+  await act(async () =>
+    finish({ ...first, version: 1, groups: [{ ...devGroup, serviceIds: [] }] }),
+  );
+  expect(service.SaveServices.mock.calls[1][1].groups).toEqual([
+    { ...devGroup, serviceIds: [serviceID] },
+  ]);
+  click("删除服务");
+  click("确认删除");
+  await act(async () => exit());
+  expect(service.SaveServices.mock.calls.at(-1)?.[1]).toEqual({
+    version: 2,
+    environment,
+    services: [],
+    groups: [{ ...devGroup, serviceIds: [] }],
+  });
+  expect(service.StopGroup).not.toHaveBeenCalled();
+  expect(service.StartGroup).not.toHaveBeenCalled();
+});
+
+it("运行时移出成员写入失败阻止按旧成员停组，切换后可重试", async () => {
+  service.List.mockResolvedValue([a, b]);
+  service.Services.mockImplementation(async (id) =>
+    id === a.id ? groupConfig : { ...groupConfig, groups: [], services: [] },
+  );
+  service.ServiceStates.mockResolvedValue({
+    version: 1,
+    states: [state, apiState],
+  });
+  service.SaveServices.mockRejectedValueOnce(
+    new Error("保存异常"),
+  ).mockImplementation(async (_, c) => ({ ...c, version: c.version + 1 }));
+  service.StopGroup.mockResolvedValue([results[1]]);
+  render(<WorkspaceView />);
+  await screen.findByText("已保存");
+  click("展开 alpha");
+  click("移除成员 pnpm dev");
+  await act(async () => click("停止服务组 本地开发"));
+  screen.getByText(/保存异常/);
+  expect(service.StopGroup).not.toHaveBeenCalled();
+  click(b.name);
+  click(a.name);
+  expect(screen.queryByLabelText("定位服务 pnpm dev")).toBeNull();
+  await act(async () => click("停止服务组 本地开发"));
+  expect(service.SaveServices).toHaveBeenLastCalledWith(a.id, {
+    ...groupConfig,
+    groups: [{ ...devGroup, serviceIds: [apiDefinition.id] }],
+  });
+  expect(service.StopGroup).toHaveBeenCalledWith(a.id, devGroup.id);
+  expect(service.StopService).not.toHaveBeenCalled();
+});
+
+it("共享成员手动停止后两个组都可补启，局部停组只调用目标组且拒绝重复结果", async () => {
+  service.List.mockResolvedValue([a]);
+  const other = {
+    ...devGroup,
+    id: "729e3541-b456-4f97-b5b6-6bff387951dd",
+    name: "接口调试",
+  };
+  service.Services.mockResolvedValue({
+    ...groupConfig,
+    groups: [devGroup, other],
+  });
+  service.ServiceStates.mockResolvedValue({
+    version: 1,
+    states: [state, apiState],
+  });
+  render(<WorkspaceView />);
+  await screen.findByText("已保存");
+  click("展开 alpha");
+  service.ServiceStates.mockResolvedValue({ version: 2, states: [apiState] });
+  await act(async () => click("停止 pnpm dev"));
+  for (const group of [devGroup, other]) {
+    screen.getByLabelText("启动服务组 " + group.name);
+    screen.getByLabelText("停止服务组 " + group.name);
+  }
+  service.StopGroup.mockResolvedValueOnce([results[0], results[0]]);
+  await act(async () => click("停止服务组 接口调试"));
+  expect(service.StopGroup.mock.calls).toEqual([[a.id, other.id]]);
+  screen.getByText(/服务组操作结果无效/);
+  expect(service.StopService).toHaveBeenCalledTimes(1);
+});
+
+it("拒绝重复成员和来自其他工作区的引用", async () => {
+  service.List.mockResolvedValue([a]);
+  service.Services.mockResolvedValueOnce({
+    ...groupConfig,
+    groups: [{ ...devGroup, serviceIds: [serviceID, serviceID] }],
+  }).mockResolvedValueOnce({ ...groupConfig, services: [definition] });
+  render(<WorkspaceView />);
+  await screen.findByText(/服务组数据无效/);
+  await act(async () => click("重试加载"));
+  screen.getByText(/服务组数据无效/);
+  expect(service.SaveServices).not.toHaveBeenCalled();
 });

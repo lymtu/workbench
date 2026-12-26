@@ -5,7 +5,7 @@ import {
 } from "../../../bindings/workbench/internal/desktop";
 import { Events } from "../../runtime";
 import type { Editors } from "../workspace/useExitFlush";
-import { readSnapshot, isActive } from "./runtime";
+import { readSnapshot, isActive, memberFailures } from "./runtime";
 import {
   readConfiguration,
   draftError,
@@ -23,6 +23,9 @@ export class WorkspaceServices {
   statusError = "";
   readonly failures = new Map<string, string>();
   readonly pending = new Map<string, Action>();
+  readonly pendingGroups = new Set<string>();
+  readonly groupErrors = new Map<string, string>();
+  private lastAction = new Map<string, symbol>();
   private enteringSecret = false;
   private disposed = false;
   private timer?: number;
@@ -104,8 +107,9 @@ export class WorkspaceServices {
       if (this.error) return false;
       try {
         const services = sent.services.map(({ key, ...fields }) => fields);
+        const groups = sent.groups.map(({ key, ...fields }) => fields);
         const result = readConfiguration(
-          await api.SaveServices(this.id, { ...sent, services }),
+          await api.SaveServices(this.id, { ...sent, services, groups }),
         );
         const current = this.draft;
         const next = reconcile(current, sent, result);
@@ -144,31 +148,76 @@ export class WorkspaceServices {
     const service = this.saved?.services.find((s) => s.key === key);
     if (service) await this.run(service.id, "StartService");
   }
+  private async prepareStart() {
+    const results = await Promise.all([
+      this.flush(),
+      this.editors.get("app")?.flush(),
+      this.editors.get(this.id)?.flush(),
+    ]);
+    if (results.includes(false) || this.dirty)
+      throw new Error("请检查并保存配置后再启动");
+  }
+  async runGroup(id: string, action: "StartGroup" | "StopGroup") {
+    if (this.pendingGroups.has(id)) return;
+    this.pendingGroups.add(id);
+    this.groupErrors.delete(id);
+    this.notify();
+    try {
+      if (action === "StartGroup") await this.prepareStart();
+      else {
+        // 允许无关表单有错时停止，成员变更则先落盘，避免误停已移出的服务。
+        const saved = this.saved?.groups.find((g) => g.id === id);
+        const draft = this.draft?.groups.find((g) => g.id === id);
+        if (
+          (this.saving || saved?.serviceIds !== draft?.serviceIds) &&
+          (!(await this.flush()) || this.dirty)
+        )
+          throw new Error("请先保存服务组成员再停止");
+      }
+      if (this.disposed) return;
+      const group = this.saved?.groups.find((g) => g.id === id);
+      if (!group?.serviceIds.length)
+        throw new Error("请先保存服务组并添加成员");
+      // 同一个成员可能从多个组或单服务按钮操作，只展示最近一次操作的错误。
+      const ticket = Symbol();
+      for (const member of group.serviceIds) {
+        this.lastAction.set(member, ticket);
+        this.failures.delete(member);
+      }
+      const results = await api[action](this.id, id);
+      for (const [member, error] of memberFailures(results, group.serviceIds))
+        if (this.lastAction.get(member) === ticket)
+          this.failures.set(member, error);
+    } catch (err) {
+      this.groupErrors.set(id, String(err));
+    } finally {
+      this.pendingGroups.delete(id);
+      if (!this.disposed) {
+        this.notify();
+        void this.refresh();
+      }
+    }
+  }
   async run(id: string, action: Action) {
     const pending = this.pending.get(id);
     if (pending && (action !== "StopService" || pending === "StopService"))
       return;
     this.pending.set(id, action);
+    const ticket = Symbol();
+    this.lastAction.set(id, ticket);
     this.failures.delete(id);
     this.notify();
     try {
       if (action !== "StopService") {
-        const results = await Promise.all([
-          this.flush(),
-          this.editors.get("app")?.flush(),
-          this.editors.get(this.id)?.flush(),
-        ]);
-        if (
-          results.includes(false) ||
-          this.dirty ||
-          !this.saved?.services.some((s) => s.id === id)
-        )
+        await this.prepareStart();
+        if (!this.saved?.services.some((s) => s.id === id))
           throw new Error("请检查并保存配置后再启动");
       }
       if (this.disposed || this.pending.get(id) !== action) return;
       await api[action](this.id, id);
     } catch (err) {
-      if (this.pending.get(id) === action) this.failures.set(id, String(err));
+      if (this.lastAction.get(id) === ticket)
+        this.failures.set(id, String(err));
     } finally {
       if (this.pending.get(id) === action) this.pending.delete(id);
       if (!this.disposed) {

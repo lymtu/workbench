@@ -67,6 +67,7 @@ func (s *Sessions) SaveServices(ctx context.Context, id string, c store.Services
 		return store.Services{}, err
 	}
 	s.services.Forget(id, keep)
+	s.services.PruneGroups(id, saved.Groups)
 	return saved, nil
 }
 
@@ -81,4 +82,42 @@ func (s *Sessions) beginSave(id string, keep map[string]bool) error {
 	}
 	s.saving[id] = true
 	return nil
+}
+
+func (s *Sessions) StartGroup(ctx context.Context, id, groupID string) ([]service.MemberResult, error) {
+	op, err := s.group(ctx, service.Key{WorkspaceID: id, ID: groupID}, true)
+	if err != nil {
+		return nil, err
+	}
+	return op.Wait(ctx), nil
+}
+
+func (s *Sessions) StopGroup(ctx context.Context, id, groupID string) ([]service.MemberResult, error) {
+	op, err := s.group(ctx, service.Key{WorkspaceID: id, ID: groupID}, false)
+	if err != nil {
+		return nil, err
+	}
+	return op.Wait(ctx), nil
+}
+
+func (s *Sessions) group(ctx context.Context, key service.Key, start bool) (service.GroupOperation, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.isQuitting || s.saving[key.WorkspaceID] {
+		return service.GroupOperation{}, errors.New("正在退出或保存服务配置")
+	}
+	cfg, err := s.registry.Services(ctx, key.WorkspaceID)
+	if err != nil {
+		return service.GroupOperation{}, err
+	}
+	for _, g := range cfg.Groups {
+		if g.ID != key.ID {
+			continue
+		}
+		if start {
+			return s.services.StartGroup(ctx, key.WorkspaceID, g), nil
+		}
+		return s.services.StopGroup(key.WorkspaceID, g), nil
+	}
+	return service.GroupOperation{}, errors.New("服务组不存在")
 }

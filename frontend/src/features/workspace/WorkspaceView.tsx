@@ -77,8 +77,10 @@ export function WorkspaceView() {
       if (!saved) continue;
       for (const { target } of view.tabs) {
         if (
-          (target.startsWith("config:") || target.startsWith("service:")) &&
-          !saved.services.some((s) => target.endsWith(":" + s.id))
+          (target.startsWith("group:") &&
+            !saved.groups.some((g) => target === "group:" + g.id)) ||
+          ((target.startsWith("config:") || target.startsWith("service:")) &&
+            !saved.services.some((s) => target.endsWith(":" + s.id)))
         )
           dispatch({ type: "close", id: view.id, target });
       }
@@ -224,9 +226,7 @@ export function WorkspaceView() {
                               book={services}
                               disabled={busy || locked}
                               active={selected ? view?.active : undefined}
-                              open={(id, pin) =>
-                                open(item.id, `config:${id}`, pin)
-                              }
+                              open={(target, pin) => open(item.id, target, pin)}
                             />
                           )}
                         </div>
@@ -262,6 +262,7 @@ export function WorkspaceView() {
                 view={view}
                 busy={busy || locked}
                 states={book?.snapshot?.states}
+                groups={book?.saved?.groups}
                 services={book?.saved?.services}
                 terminals={terminals}
                 addTerminal={addTerminal}
@@ -341,6 +342,7 @@ export function WorkspaceView() {
                     current={item}
                     appShell={appShell}
                     book={books.get(item.id)}
+                    locate={(id) => open(item.id, `config:${id}`)}
                     openService={(id) =>
                       dispatch({
                         type: "terminal",

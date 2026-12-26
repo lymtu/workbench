@@ -98,3 +98,57 @@ func TestRemoveRollback(t *testing.T) {
 		t.Fatalf("failed removal lost workspace %+v, %v", got, err)
 	}
 }
+
+func TestMigrateGroups(t *testing.T) {
+	ctx := t.Context()
+	dir, raw := legacyDatabase(t)
+	// 在临时数据库构建版本 3，保留已有服务和版本号。
+	_, err := raw.ExecContext(ctx, `ALTER TABLE workspaces ADD COLUMN shell TEXT NOT NULL DEFAULT '';
+ ALTER TABLE workspaces ADD COLUMN config_version INTEGER NOT NULL DEFAULT 0;
+ CREATE TABLE layout (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := &Store{db: raw}
+	if err := legacy.write(ctx, migrateServices); err != nil {
+		t.Fatal(err)
+	}
+	_, err = raw.ExecContext(ctx, `INSERT INTO services VALUES('original','one','run','','',0,0,0,0);
+ UPDATE workspaces SET services_version=5;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	cfg, err := db.Services(ctx, "original")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Version != 5 || cfg.Groups == nil {
+		t.Fatal(cfg)
+	}
+	if len(cfg.Services) != 1 || cfg.Services[0].Command != "run" {
+		t.Fatal(cfg)
+	}
+	other := Reference{ID: "other", Path: "/other"}
+	if err := db.Insert(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	foreign := Services{Groups: []Group{{ID: "bad", Name: "bad", ServiceIDs: []string{"one"}}}}
+	if err := db.SaveServices(ctx, other, foreign); err == nil {
+		t.Fatal("accepted foreign member")
+	}
+	got, err := db.Services(ctx, other.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Version != 0 || len(got.Groups) != 0 {
+		t.Fatal("failed save changed config", got)
+	}
+}

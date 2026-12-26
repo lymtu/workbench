@@ -3,6 +3,7 @@
 
 export type {
     Environment,
+    Group,
     Service,
     Services,
     Tab,

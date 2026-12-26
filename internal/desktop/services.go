@@ -64,3 +64,14 @@ func (s *WorkspaceService) start(ctx context.Context, key service.Key, restart b
 func (s *WorkspaceService) StopService(ctx context.Context, id, serviceID string) error {
 	return s.sessions.StopService(ctx, service.Key{WorkspaceID: id, ID: serviceID})
 }
+
+func (s *WorkspaceService) StartGroup(ctx context.Context, id, groupID string) ([]service.MemberResult, error) {
+	if !s.guard.ready() {
+		return nil, errors.New("工作台尚未就绪或正在退出")
+	}
+	return s.sessions.StartGroup(ctx, id, groupID)
+}
+
+func (s *WorkspaceService) StopGroup(ctx context.Context, id, groupID string) ([]service.MemberResult, error) {
+	return s.sessions.StopGroup(ctx, id, groupID)
+}

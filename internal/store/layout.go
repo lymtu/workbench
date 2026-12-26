@@ -129,7 +129,8 @@ func removeView(ctx context.Context, tx *sql.Tx, id string) error {
 
 // 删除服务与清理布局在同一事务内完成。迟到的布局快照同样要过滤失效引用。
 func pruneServiceTabs(ctx context.Context, tx *sql.Tx, l *Layout) (bool, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT id,workspace FROM services")
+	rows, err := tx.QueryContext(ctx, `SELECT 'service:'||id,workspace FROM services
+ UNION ALL SELECT 'group:'||id,workspace FROM service_groups`)
 	if err != nil {
 		return false, fmt.Errorf("查询服务标识失败: %w", err)
 	}
@@ -151,7 +152,11 @@ func pruneServiceTabs(ctx context.Context, tx *sql.Tx, l *Layout) (bool, error) 
 		tabs := make([]Tab, 0, len(v.Tabs))
 		for _, tab := range v.Tabs {
 			kind, id, _ := strings.Cut(tab.Target, ":")
-			if (kind == "config" || kind == "service") && owners[id] != v.ID {
+			if kind == "config" {
+				kind = "service"
+			}
+			isScoped := kind == "service" || kind == "group"
+			if isScoped && owners[kind+":"+id] != v.ID {
 				changed = true
 				if v.Active == tab.Target {
 					v.Active = ""

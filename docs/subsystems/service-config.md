@@ -1,6 +1,6 @@
 # 服务配置与启动参数
 
-[桌面接口](../../internal/desktop/services.go) 通过 `Services(id)` 读取工作区环境与有序服务列表，`SaveServices(id, config)` 整体保存，返回新版本。保存配置不会启动服务。服务 ID 为空时由 Go 分配 UUID，已有 ID 必须属于当前工作区且不重复。省略已有服务即移除该服务。保存时在[数据库事务](../../internal/store/services.go)中核对工作区 ID、目录与配置版本，拒绝覆盖更新后的配置。
+[桌面接口](../../internal/desktop/services.go) 通过 `Services(id)` 读取工作区环境、有序服务列表和[服务组](service-groups.md)，`SaveServices(id, config)` 整体保存，返回新版本。保存配置不会启动服务。服务 ID 为空时由 Go 分配 UUID，已有 ID 必须属于当前工作区且不重复。省略已有服务即移除该服务并清除组内对应引用。保存时在[数据库事务](../../internal/store/services.go)中核对工作区 ID、目录与配置版本，拒绝覆盖更新后的配置。
 
 [配置校验](../../internal/workspace/services.go) 要求启动命令非空。启用自动重启时，重试次数为 1–100，间隔为 1–86400 秒。工作目录留空时取工作区根目录，也可填写绝对路径或相对根目录的路径。保存时检查目录并解析符号链接，真实路径在工作区内时保存相对路径。启动时重新解析并检查目录。
 

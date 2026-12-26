@@ -1,3 +1,4 @@
+import { GroupSettings } from "./GroupSettings";
 import { useState, useEffect } from "react";
 import { FolderOpen, Plus, Terminal, Trash2 } from "lucide-react";
 import { v4 as uuid } from "uuid";
@@ -48,6 +49,11 @@ function ServiceFields({
     if (draft)
       book.edit({
         ...draft,
+        groups: draft.groups.map((g) =>
+          g.serviceIds.includes(s.id)
+            ? { ...g, serviceIds: g.serviceIds.filter((id) => id !== s.id) }
+            : g,
+        ),
         services: draft.services.filter((item) => item.key !== s.key),
       });
   }
@@ -97,7 +103,7 @@ function ServiceFields({
               删除服务？
             </AlertDialogTitle>
             <AlertDialogDescription className="my-4 text-muted break-all">
-              将移除服务配置和关联的敏感值，保留项目文件。
+              将移除服务配置、组内引用和关联的敏感值，保留项目文件。
               <span className="font-mono block mt-2">{s.command}</span>
             </AlertDialogDescription>
             <div className="flex justify-end gap-2">
@@ -226,10 +232,12 @@ function ServiceFields({
 export function ServiceSettings({
   book,
   disabled,
+  locate,
   open,
 }: {
   book: WorkspaceServices;
   disabled: boolean;
+  locate: (id: string) => void;
   open: (id: string) => void;
 }) {
   useEffect(() => () => book.endSecret(), [book]);
@@ -304,6 +312,7 @@ export function ServiceSettings({
           {...{ book, service, index, open, disabled }}
         />
       ))}
+      <GroupSettings {...{ book, draft, disabled, locate }} />
       {(book.error || book.dirty || book.saving) && (
         <div className="sticky bottom-2 border rounded-lg shadow-sm bg-panel px-3 py-2 flex items-center gap-2 flex-wrap">
           {book.error ? (

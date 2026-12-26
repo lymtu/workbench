@@ -1,3 +1,4 @@
+import { GroupRow } from "./GroupRow";
 import { Play, RotateCw, Square } from "lucide-react";
 import { isActive, statusText } from "./runtime";
 import type { WorkspaceServices } from "./useServices";
@@ -94,39 +95,58 @@ export function ServiceRows({
   book: WorkspaceServices;
   disabled: boolean;
   active?: string;
-  open: (id: string, pin?: boolean) => void;
+  open: (target: `group:${string}` | `config:${string}`, pin?: boolean) => void;
 }) {
-  return book.saved?.services.map(({ id, command }) => {
-    const state = book.snapshot?.states.get(id);
-    return (
-      <div key={id}>
-        <div className="flex items-center gap-0.5">
-          <button
-            className="row min-w-0"
-            aria-current={
-              active === "config:" + id || active === "service:" + id
-            }
-            title={command + " · " + statusText(state)}
-            disabled={disabled}
-            onClick={() => open(id)}
-            onDoubleClick={() => open(id, true)}
-          >
-            <span
-              className={
-                "size-1.5 mx-1 rounded-full shrink-0 " +
-                (state?.error
-                  ? "bg-danger"
-                  : isActive(state)
-                    ? "bg-success"
-                    : "bg-muted/50")
-              }
-            />
-            <span className="font-mono truncate">{command}</span>
-          </button>
-          <ServiceControls compact book={book} id={id} disabled={disabled} />
-        </div>
-        <ServiceMessage book={book} id={id} />
-      </div>
-    );
-  });
+  return (
+    <>
+      {book.saved?.services.map(({ id, command }) => {
+        const state = book.snapshot?.states.get(id);
+        return (
+          <div key={id}>
+            <div className="flex items-center gap-0.5">
+              <button
+                className="row min-w-0"
+                aria-current={
+                  active === "config:" + id || active === "service:" + id
+                }
+                title={command + " · " + statusText(state)}
+                disabled={disabled}
+                onClick={() => open(`config:${id}`)}
+                onDoubleClick={() => open(`config:${id}`, true)}
+              >
+                <span
+                  className={
+                    "size-1.5 mx-1 rounded-full shrink-0 " +
+                    (state?.error
+                      ? "bg-danger"
+                      : isActive(state)
+                        ? "bg-success"
+                        : "bg-muted/50")
+                  }
+                />
+                <span className="font-mono truncate">{command}</span>
+              </button>
+              <ServiceControls
+                compact
+                book={book}
+                id={id}
+                disabled={disabled}
+              />
+            </div>
+            <ServiceMessage book={book} id={id} />
+          </div>
+        );
+      })}
+      {book.saved?.groups.map((group) => (
+        <GroupRow
+          key={group.id}
+          group={group}
+          book={book}
+          disabled={disabled}
+          selected={active === "group:" + group.id}
+          open={(pin) => open(`group:${group.id}`, pin)}
+        />
+      ))}
+    </>
+  );
 }

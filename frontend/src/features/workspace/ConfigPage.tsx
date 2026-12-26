@@ -104,6 +104,7 @@ export function ConfigPage({
   book,
   appShell,
   openService,
+  locate,
 }: {
   current: Workspace;
   busy: boolean;
@@ -114,6 +115,7 @@ export function ConfigPage({
   editors: Editors;
   book?: WorkspaceServices;
   appShell: ReturnType<typeof useAppShell>;
+  locate: (id: string) => void;
   openService: (id: string) => void;
   onScroll: (top: number) => void;
 }) {
@@ -270,7 +272,12 @@ export function ConfigPage({
           <AppShell shell={appShell} disabled={busy} />
         </section>
         {book && (
-          <ServiceSettings book={book} disabled={busy} open={openService} />
+          <ServiceSettings
+            book={book}
+            disabled={busy}
+            open={openService}
+            locate={locate}
+          />
         )}
       </div>
     </Tabs.Content>

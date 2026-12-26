@@ -5,7 +5,8 @@ import {
 } from "../../../bindings/workbench/internal/desktop";
 import type { Tab, View } from "../../../bindings/workbench/internal/store";
 
-export type Target = "workspace" | "shell" | `config:${string}`;
+export type Target =
+  "workspace" | "shell" | `config:${string}` | `group:${string}`;
 export type ConfigTab = Tab & { target: Target };
 export type TerminalTarget = `terminal:${string}`;
 type TerminalTab = Tab & { target: TerminalTarget };
@@ -27,10 +28,12 @@ function validTab(tab: Tab): tab is WorkspaceTab {
     (tab.target === "workspace" ||
       tab.target === "shell" ||
       (typeof tab.target === "string" &&
-        /^(terminal|service|config):[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+        /^(terminal|service|config|group):[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
           tab.target,
         ) &&
-        (tab.pinned || tab.target.startsWith("config:")))) &&
+        (tab.pinned ||
+          tab.target.startsWith("config:") ||
+          tab.target.startsWith("group:")))) &&
     typeof tab.pinned === "boolean" &&
     Number.isSafeInteger(tab.scrollTop) &&
     tab.scrollTop >= 0

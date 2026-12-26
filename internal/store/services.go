@@ -12,6 +12,7 @@ type Services struct {
 	Version     int64       `json:"version"`
 	Environment Environment `json:"environment"`
 	Services    []Service   `json:"services"`
+	Groups      []Group     `json:"groups"`
 }
 
 type Service struct {
@@ -65,7 +66,7 @@ func (s *Store) SaveAppShell(ctx context.Context, c Config) (Config, error) {
 }
 
 func (s *Store) Services(ctx context.Context, id string) (Services, error) {
-	cfg := Services{Services: []Service{}}
+	cfg := Services{Services: []Service{}, Groups: []Group{}}
 	err := s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		row := tx.QueryRowContext(ctx, "SELECT services_version FROM workspaces WHERE id=?", id)
 		if err := row.Scan(&cfg.Version); err != nil {
@@ -134,7 +135,10 @@ func (s *Store) Services(ctx context.Context, id string) (Services, error) {
 			v.IsSet = v.Sensitive
 			env.Variables = append(env.Variables, v)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		return cfg.readGroups(ctx, tx, id)
 	})
 	if err != nil {
 		return Services{}, fmt.Errorf("读取服务配置失败: %w", err)
@@ -190,6 +194,9 @@ func (s *Store) SaveServices(ctx context.Context, ref Reference, cfg Services) e
 			if err := w.insert(ctx, v.ID, v.Environment); err != nil {
 				return err
 			}
+		}
+		if err := cfg.writeGroups(ctx, tx, id); err != nil {
+			return err
 		}
 		layout, err := readLayout(tx.QueryRowContext(ctx, "SELECT data FROM layout WHERE id=1"))
 		if err != nil {

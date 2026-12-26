@@ -6,6 +6,12 @@ export interface Environment {
     "variables": Variable[] | null;
 }
 
+export interface Group {
+    "id": string;
+    "name": string;
+    "serviceIds": string[] | null;
+}
+
 export interface Service {
     "id": string;
     "command": string;
@@ -25,6 +31,7 @@ export interface Services {
     "version": number;
     "environment": Environment;
     "services": Service[] | null;
+    "groups": Group[] | null;
 }
 
 export interface Tab {

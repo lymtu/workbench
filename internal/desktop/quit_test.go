@@ -33,7 +33,9 @@ func TestQuitGuard(t *testing.T) {
 	if !guard.ShouldQuit() {
 		t.Fatal("blocked before editor was ready")
 	}
-	s.Ready()
+	if err := s.Ready(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	request := func() string {
 		t.Helper()
 		if guard.ShouldQuit() {

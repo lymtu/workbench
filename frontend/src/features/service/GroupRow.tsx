@@ -1,6 +1,7 @@
+import { ServiceLabel } from "./ServiceLabel";
 import { Layers, Play, Square } from "lucide-react";
-import type { WorkspaceServices } from "./useServices";
-import type { GroupDraft } from "./configuration";
+import type { ServiceRuntime } from "./ServiceRuntime";
+import type { ServiceSummary } from "./ServiceRuntime";
 import { isActive } from "./runtime";
 
 export function GroupRow({
@@ -10,11 +11,11 @@ export function GroupRow({
   selected,
   open,
 }: {
-  book: WorkspaceServices;
-  group: GroupDraft;
+  book: ServiceRuntime;
+  group: ServiceSummary["groups"][number];
   disabled: boolean;
   selected: boolean;
-  open: (pin?: boolean) => void;
+  open?: (pin?: boolean) => void;
 }) {
   const { serviceIds, id, name } = group;
   const states = serviceIds.map((member) => book.snapshot?.states.get(member));
@@ -27,14 +28,13 @@ export function GroupRow({
   return (
     <div>
       <div className="flex items-center gap-0.5">
-        <button
+        <ServiceLabel
           className="row min-w-0"
           aria-current={selected}
           aria-label={"服务组 " + name}
           title={name + " · " + count + " 运行中"}
           disabled={disabled}
-          onClick={() => open()}
-          onDoubleClick={() => open(true)}
+          open={open}
         >
           <Layers
             size={14}
@@ -46,7 +46,7 @@ export function GroupRow({
           <span className="text-xs text-muted ml-auto tabular-nums">
             {count}
           </span>
-        </button>
+        </ServiceLabel>
         {(!serviceIds.length || running < serviceIds.length) && (
           <button
             className="icon size-6"

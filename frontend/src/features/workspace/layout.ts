@@ -75,7 +75,7 @@ export function validateLayout(layout: Layout): State {
 
 type Action =
   | { type: "restore"; layout: State }
-  | { type: "remove"; id: string }
+  | { type: "remove" | "select"; id: string }
   | { type: "toggleSidebar" }
   | { type: "resize"; width: number }
   | { type: "expand"; id: string }
@@ -99,6 +99,8 @@ function reduce(layout: State, action: Action): State {
   switch (action.type) {
     case "restore":
       return action.layout;
+    case "select":
+      return { ...layout, selected: action.id };
     case "remove":
       return {
         ...layout,

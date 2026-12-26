@@ -1,4 +1,11 @@
 import { useLayoutEffect } from "react";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogCancel,
+  AlertDialogTitle,
+  AlertDialogDescription,
+} from "../../components/ui/alert-dialog";
 import type { Editors } from "./useExitFlush";
 import { useConfig } from "./useConfig";
 
@@ -12,19 +19,49 @@ export function useAppShell(editors: Editors) {
   }, [editors, shell.flush]);
   return shell;
 }
-export function AppShell({
-  shell,
-  disabled,
-}: {
+type Props = {
   shell: ReturnType<typeof useAppShell>;
   disabled: boolean;
-}) {
+};
+export function AppShell({ shell, disabled }: Props) {
   return (
     <details className="mt-4">
       <summary className="cursor-pointer text-muted">
         应用设置 · 默认 Shell{" "}
         {shell.error && <span className="text-danger">请检查配置</span>}
       </summary>
+      <ShellField shell={shell} disabled={disabled} />
+    </details>
+  );
+}
+export function Settings({
+  open,
+  onOpenChange,
+  ...props
+}: Props & { open: boolean; onOpenChange: (open: boolean) => void }) {
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent>
+        <AlertDialogTitle className="font-semibold text-base">
+          应用设置
+        </AlertDialogTitle>
+        <AlertDialogDescription className="text-muted mt-1">
+          更改会自动保存。
+        </AlertDialogDescription>
+        <ShellField {...props} />
+        <div className="mt-4 flex justify-end">
+          <AlertDialogCancel disabled={props.disabled} className="button">
+            完成
+          </AlertDialogCancel>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+function ShellField({ shell, disabled }: Props) {
+  return (
+    <>
       <label className="block mt-3">
         应用默认 Shell
         <input
@@ -54,6 +91,6 @@ export function AppShell({
           </button>
         </div>
       )}
-    </details>
+    </>
   );
 }

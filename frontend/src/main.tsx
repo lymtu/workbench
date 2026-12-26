@@ -1,18 +1,36 @@
+import { lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import {
   createHashHistory,
   createRootRoute,
+  createRoute,
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { WorkspaceView } from "./features/workspace/WorkspaceView";
 import "./style.css";
 
+const root = createRootRoute();
 const router = createRouter({
   history: createHashHistory(),
-  routeTree: createRootRoute({ component: WorkspaceView }),
+  routeTree: root.addChildren([
+    createRoute({
+      getParentRoute: () => root,
+      path: "/",
+      component: lazy(async () => ({
+        default: (await import("./features/workspace/WorkspaceView"))
+          .WorkspaceView,
+      })),
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/tray",
+      component: lazy(() => import("./features/panel/Panel")),
+    }),
+  ]),
 });
 
 createRoot(document.getElementById("root")!).render(
-  <RouterProvider router={router} />,
+  <Suspense>
+    <RouterProvider router={router} />
+  </Suspense>,
 );

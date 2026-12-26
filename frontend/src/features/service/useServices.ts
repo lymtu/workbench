@@ -5,7 +5,7 @@ import {
 } from "../../../bindings/workbench/internal/desktop";
 import { Events } from "../../runtime";
 import type { Editors } from "../workspace/useExitFlush";
-import { readSnapshot, isActive, memberFailures } from "./runtime";
+import { ServiceRuntime, watchServices } from "./ServiceRuntime";
 import {
   readConfiguration,
   draftError,
@@ -13,31 +13,21 @@ import {
   type Draft,
 } from "./configuration";
 
-type Action = "StartService" | "StopService" | "RestartService";
-
-export class WorkspaceServices {
+export class WorkspaceServices extends ServiceRuntime<Draft> {
   draft?: Draft;
-  saved?: Draft;
+
   error = "";
-  snapshot?: ReturnType<typeof readSnapshot>;
-  statusError = "";
-  readonly failures = new Map<string, string>();
-  readonly pending = new Map<string, Action>();
-  readonly pendingGroups = new Set<string>();
-  readonly groupErrors = new Map<string, string>();
-  private lastAction = new Map<string, symbol>();
   private enteringSecret = false;
-  private disposed = false;
   private timer?: number;
   private loading = false;
   private writing?: Promise<boolean>;
-  private reading = false;
-  private queued = false;
   constructor(
-    readonly id: string,
+    id: string,
     private editors: Editors,
-    private notify: () => void,
-  ) {}
+    notify: () => void,
+  ) {
+    super(id, notify);
+  }
   get saving() {
     return !!this.writing;
   }
@@ -45,7 +35,7 @@ export class WorkspaceServices {
     return this.draft !== this.saved;
   }
   dispose() {
-    this.disposed = true;
+    super.dispose();
     clearTimeout(this.timer);
   }
   async load() {
@@ -123,32 +113,12 @@ export class WorkspaceServices {
     }
     return !this.disposed;
   }
-  async refresh() {
-    if (this.reading) {
-      this.queued = true;
-      return;
-    }
-    this.reading = true;
-    do {
-      this.queued = false;
-      try {
-        const next = readSnapshot(await api.ServiceStates(this.id));
-        if (!this.snapshot || next.version >= this.snapshot.version)
-          this.snapshot = next;
-        this.statusError = "";
-      } catch (err) {
-        this.statusError = "读取运行状态失败 · " + String(err);
-      }
-      if (!this.disposed) this.notify();
-    } while (this.queued && !this.disposed);
-    this.reading = false;
-  }
   async startNew(key: string) {
     if (!(await this.flush())) return;
     const service = this.saved?.services.find((s) => s.key === key);
     if (service) await this.run(service.id, "StartService");
   }
-  private async prepareStart() {
+  protected async prepareStart() {
     const results = await Promise.all([
       this.flush(),
       this.editors.get("app")?.flush(),
@@ -157,77 +127,15 @@ export class WorkspaceServices {
     if (results.includes(false) || this.dirty)
       throw new Error("请检查并保存配置后再启动");
   }
-  async runGroup(id: string, action: "StartGroup" | "StopGroup") {
-    if (this.pendingGroups.has(id)) return;
-    this.pendingGroups.add(id);
-    this.groupErrors.delete(id);
-    this.notify();
-    try {
-      if (action === "StartGroup") await this.prepareStart();
-      else {
-        // 允许无关表单有错时停止，成员变更则先落盘，避免误停已移出的服务。
-        const saved = this.saved?.groups.find((g) => g.id === id);
-        const draft = this.draft?.groups.find((g) => g.id === id);
-        if (
-          (this.saving || saved?.serviceIds !== draft?.serviceIds) &&
-          (!(await this.flush()) || this.dirty)
-        )
-          throw new Error("请先保存服务组成员再停止");
-      }
-      if (this.disposed) return;
-      const group = this.saved?.groups.find((g) => g.id === id);
-      if (!group?.serviceIds.length)
-        throw new Error("请先保存服务组并添加成员");
-      // 同一个成员可能从多个组或单服务按钮操作，只展示最近一次操作的错误。
-      const ticket = Symbol();
-      for (const member of group.serviceIds) {
-        this.lastAction.set(member, ticket);
-        this.failures.delete(member);
-      }
-      const results = await api[action](this.id, id);
-      for (const [member, error] of memberFailures(results, group.serviceIds))
-        if (this.lastAction.get(member) === ticket)
-          this.failures.set(member, error);
-    } catch (err) {
-      this.groupErrors.set(id, String(err));
-    } finally {
-      this.pendingGroups.delete(id);
-      if (!this.disposed) {
-        this.notify();
-        void this.refresh();
-      }
-    }
-  }
-  async run(id: string, action: Action) {
-    const pending = this.pending.get(id);
-    if (pending && (action !== "StopService" || pending === "StopService"))
-      return;
-    this.pending.set(id, action);
-    const ticket = Symbol();
-    this.lastAction.set(id, ticket);
-    this.failures.delete(id);
-    this.notify();
-    try {
-      if (action !== "StopService") {
-        await this.prepareStart();
-        if (!this.saved?.services.some((s) => s.id === id))
-          throw new Error("请检查并保存配置后再启动");
-      }
-      if (this.disposed || this.pending.get(id) !== action) return;
-      await api[action](this.id, id);
-    } catch (err) {
-      if (this.lastAction.get(id) === ticket)
-        this.failures.set(id, String(err));
-    } finally {
-      if (this.pending.get(id) === action) this.pending.delete(id);
-      if (!this.disposed) {
-        this.notify();
-        void this.refresh();
-      }
-    }
-  }
-  get active() {
-    return [...(this.snapshot?.states.values() ?? [])].some(isActive);
+  protected async prepareGroupStop(id: string) {
+    // 允许无关表单有错时停止，成员变更则先落盘，避免误停已移出的服务。
+    const saved = this.saved?.groups.find((g) => g.id === id);
+    const draft = this.draft?.groups.find((g) => g.id === id);
+    if (
+      (this.saving || saved?.serviceIds !== draft?.serviceIds) &&
+      (!(await this.flush()) || this.dirty)
+    )
+      throw new Error("请先保存服务组成员再停止");
   }
 }
 
@@ -239,25 +147,13 @@ export function useServices(items: Workspace[] | undefined, editors: Editors) {
     function refresh() {
       for (const book of books.values()) void book.refresh();
     }
-    const stop = Events.On("service:changed", ({ data }) => {
-      if (
-        !data ||
-        typeof data !== "object" ||
-        !("workspaceId" in data) ||
-        typeof data.workspaceId !== "string" ||
-        !("version" in data) ||
-        typeof data.version !== "number" ||
-        !Number.isSafeInteger(data.version)
-      )
-        return;
-      const book = books.get(data.workspaceId);
-      if (book && data.version > (book.snapshot?.version ?? -1))
-        void book.refresh();
-    });
+    const stop = watchServices(books);
+    const shown = Events.On("desktop:show", refresh);
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       stop();
+      shown();
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
       for (const book of books.values()) {

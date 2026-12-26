@@ -26,7 +26,7 @@ export function useWorkspaces() {
   const [items, setItems] = useState<Workspace[]>();
   const navigation = useLayout();
   const { layout, dispatch, restored } = navigation;
-  const [jump, setJump] = useState<symbol>();
+  const [jump, setJump] = useState<{ id: string; ticket: symbol }>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const current =
@@ -101,7 +101,7 @@ export function useWorkspaces() {
           : [...list, item];
       });
       dispatch({ type: "open", id: item.id, target: "workspace" });
-      setJump(Symbol());
+      setJump({ id: item.id, ticket: Symbol() });
     });
   }
 
@@ -128,7 +128,7 @@ export function useWorkspaces() {
     open(id: string, target: Target, pin = false) {
       if (writing.current) return;
       dispatch({ type: "open", id, target, pin });
-      setJump(Symbol());
+      setJump({ id, ticket: Symbol() });
       setError("");
     },
   };

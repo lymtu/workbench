@@ -22,6 +22,24 @@ export interface Terminal {
     "title": string;
 }
 
+export interface TrayService {
+    "id": string;
+    "command": string;
+}
+
+export interface TraySnapshot {
+    "version": number;
+    "workspaces": TrayWorkspace[] | null;
+}
+
+export interface TrayWorkspace {
+    "id": string;
+    "name": string;
+    "available": boolean;
+    "services": TrayService[] | null;
+    "groups": store$0.Group[] | null;
+}
+
 export interface Workspace {
     "id": string;
     "path": string;

@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -28,6 +29,8 @@ func main() {
 
 func run() error {
 	var guard *desktop.QuitGuard
+	var windows *desktop.Windows
+	started := make(chan struct{})
 	app := application.New(application.Options{
 		ShouldQuit: func() bool { return guard.ShouldQuit() },
 		Name:       "Workbench",
@@ -35,15 +38,8 @@ func run() error {
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: "com.lumtu.workbench",
 			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
-				window, ok := application.Get().Window.GetByName("main")
-				if !ok {
-					return
-				}
-				if window.IsMinimised() {
-					window.UnMinimise()
-				}
-				window.Show()
-				window.Focus()
+				<-started
+				windows.Reopen()
 			},
 		},
 	})
@@ -55,33 +51,27 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
-	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:  "main",
-		Title: "Workbench",
-		URL:   "/",
+	closeDB := sync.OnceFunc(func() {
+		if err := db.Close(); err != nil {
+			log.Printf("关闭数据库失败: %v", err)
+		}
+	})
+	defer closeDB()
+	app.OnShutdown(closeDB)
+	windows = desktop.NewWindows(app)
+	window := windows.Main
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		close(started)
 	})
 	chooseDirectory := func() (string, error) {
 		return app.Dialog.OpenFile().AttachToWindow(window).
 			CanChooseFiles(false).CanChooseDirectories(true).
 			CanCreateDirectories(false).PromptForSingleSelection()
 	}
-	guard = desktop.NewQuitGuard(
-		func(id string) { window.EmitEvent("workspace:flush", id) },
-		func(id string) {
-			window.EmitEvent("workspace:flush-timeout", id)
-			app.Dialog.Warning().SetTitle("已取消退出").SetMessage("等待保存工作区超时，请检查修改后重试。").Show()
-		},
-		app.Quit,
-	)
-	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		if !guard.ShouldQuit() {
-			e.Cancel()
-		}
-	})
+	guard = desktop.NewQuitGuard(windows.RequestFlush, windows.FlushTimeout, app.Quit)
 	confirm := func(ctx context.Context, prompt desktop.Prompt) bool {
 		answer := make(chan bool, 1)
-		dialog := app.Dialog.Warning().AttachToWindow(window).SetTitle(prompt.Title).SetMessage(prompt.Message)
+		dialog := app.Dialog.Warning().SetTitle(prompt.Title).SetMessage(prompt.Message)
 		dialog.AddButton(prompt.Action).OnClick(func() { answer <- true })
 		dialog.AddButton(prompt.Cancel).SetAsDefault().SetAsCancel().OnClick(func() { answer <- false })
 		dialog.Show()
@@ -107,7 +97,8 @@ func run() error {
 		guard,
 		confirm,
 		desktop.Notifications{
-			Changed: func(c service.Change) { window.EmitEvent("service:changed", c) },
+			Windows: windows,
+			Changed: func(c service.Change) { app.Event.Emit("service:changed", c) },
 			Warning: warning,
 		},
 	)

@@ -70,23 +70,10 @@ export function readConfiguration(input: Services): Draft {
     ids.add(s.id);
     return { ...s, key: s.id, environment: environment(s.environment) };
   });
-  const groupIds = new Set<string>();
-  const groups = (input.groups ?? []).map((group) => {
-    if (
-      !group ||
-      !validate(group.id) ||
-      groupIds.has(group.id) ||
-      typeof group.name !== "string" ||
-      !group.name.trim() ||
-      (group.serviceIds !== null &&
-        (!Array.isArray(group.serviceIds) ||
-          new Set(group.serviceIds).size !== group.serviceIds.length ||
-          group.serviceIds.some((id) => !ids.has(id))))
-    )
-      throw new Error("服务组数据无效");
-    groupIds.add(group.id);
-    return { ...group, key: group.id, serviceIds: group.serviceIds ?? [] };
-  });
+  const groups = readGroups(input.groups, ids).map((group) => ({
+    ...group,
+    key: group.id,
+  }));
   return {
     groups,
     version: input.version,
@@ -193,4 +180,24 @@ export function reconcile(current: Draft, sent: Draft, saved: Draft): Draft {
       };
     }),
   };
+}
+
+export function readGroups(items: Group[] | null, ids: Set<string>) {
+  const groupIds = new Set<string>();
+  return (items ?? []).map((group) => {
+    if (
+      !group ||
+      !validate(group.id) ||
+      groupIds.has(group.id) ||
+      typeof group.name !== "string" ||
+      !group.name.trim() ||
+      (group.serviceIds !== null &&
+        (!Array.isArray(group.serviceIds) ||
+          new Set(group.serviceIds).size !== group.serviceIds.length ||
+          group.serviceIds.some((id) => !ids.has(id))))
+    )
+      throw new Error("服务组数据无效");
+    groupIds.add(group.id);
+    return { ...group, serviceIds: group.serviceIds ?? [] };
+  });
 }

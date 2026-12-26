@@ -55,6 +55,10 @@ export function OpenTerminal(id: string, target: string): $CancellablePromise<$m
     return $Call.ByID(1328556965, id, target);
 }
 
+export function Quit(): $CancellablePromise<void> {
+    return $Call.ByID(4169691982);
+}
+
 /**
  * Ready 在主窗口注册保存监听之后、允许编辑之前调用。
  */
@@ -106,6 +110,10 @@ export function Services(id: string): $CancellablePromise<store$0.Services> {
     return $Call.ByID(3709527981, id);
 }
 
+export function ShowMain(workspaceID: string): $CancellablePromise<void> {
+    return $Call.ByID(1389641089, workspaceID);
+}
+
 export function StartGroup(id: string, groupID: string): $CancellablePromise<service$0.MemberResult[] | null> {
     return $Call.ByID(850167038, id, groupID);
 }
@@ -120,4 +128,11 @@ export function StopGroup(id: string, groupID: string): $CancellablePromise<serv
 
 export function StopService(id: string, serviceID: string): $CancellablePromise<void> {
     return $Call.ByID(1695347292, id, serviceID);
+}
+
+/**
+ * TraySnapshot 只返回列表所需字段。读取前分配序号，避免慢请求覆盖更新的查询。
+ */
+export function TraySnapshot(): $CancellablePromise<$models.TraySnapshot> {
+    return $Call.ByID(1522872301);
 }

@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 
 	"workbench/internal/service"
 	"workbench/internal/store"
@@ -11,11 +12,14 @@ import (
 )
 
 type Notifications struct {
+	Windows *Windows
 	Changed func(service.Change)
 	Warning func(error)
 }
 
 type WorkspaceService struct {
+	windows         *Windows
+	reads           atomic.Uint64
 	warning         func(error)
 	sessions        *workbench.Sessions
 	confirm         func(context.Context, Prompt) bool
@@ -33,6 +37,7 @@ func New(
 ) *WorkspaceService {
 	return &WorkspaceService{
 		registry:        registry,
+		windows:         notifications.Windows,
 		chooseDirectory: chooseDirectory,
 		guard:           guard,
 		sessions:        workbench.NewSessions(registry, notifications.Changed),
@@ -85,6 +90,7 @@ func (s *WorkspaceService) selectDirectory(
 	if err != nil {
 		return nil, err
 	}
+	s.notifyPanel()
 	result := Workspace(entry)
 	return &result, nil
 }
@@ -93,6 +99,7 @@ func (s *WorkspaceService) Remove(ctx context.Context, id string, runIDs []strin
 	if err := s.sessions.Remove(ctx, id, runIDs); err != nil {
 		return err
 	}
+	s.notifyPanel()
 	s.cleanup(ctx)
 	return nil
 }

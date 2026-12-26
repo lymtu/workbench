@@ -31,6 +31,7 @@ func (s *WorkspaceService) SaveServices(ctx context.Context, id string, c store.
 	if err != nil {
 		return store.Services{}, err
 	}
+	s.notifyPanel()
 	s.cleanup(ctx)
 	return saved, nil
 }

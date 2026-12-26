@@ -1259,3 +1259,67 @@ it("拒绝重复成员和来自其他工作区的引用", async () => {
   screen.getByText(/服务组数据无效/);
   expect(service.SaveServices).not.toHaveBeenCalled();
 });
+
+it("布局恢复前的简览选择保留，主面板重新显示时校准服务状态", async () => {
+  let finish: (list: Workspace[]) => void = () => {};
+  service.List.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  render(<WorkspaceView />);
+  await act(async () => handlers.get("desktop:open")?.({ data: b.id }));
+  await act(async () => finish([a, b]));
+  screen.getByText(b.path);
+  await act(async () => handlers.get("desktop:open")?.({ data: "已移除" }));
+  screen.getByText(b.path);
+  service.ServiceStates.mockClear();
+  await act(async () => handlers.get("desktop:show")?.({ data: null }));
+  expect(service.ServiceStates).toHaveBeenCalledTimes(2);
+  expect(service.OpenTerminal).not.toHaveBeenCalled();
+});
+it("没有工作区也可从菜单打开应用设置，隐藏时保存", async () => {
+  service.List.mockResolvedValue([]);
+  service.SaveAppShell.mockImplementation(async (c) => ({
+    ...c,
+    version: c.version + 1,
+  }));
+  render(<WorkspaceView />);
+  await screen.findByText("选择目录");
+  await act(async () => handlers.get("desktop:settings")?.({ data: null }));
+  fireEvent.change(screen.getByLabelText("应用默认 Shell"), {
+    target: { value: "/bin/sh" },
+  });
+  await act(async () => handlers.get("desktop:hide")?.({ data: null }));
+  expect(service.SaveAppShell).toHaveBeenCalledWith({
+    version: 0,
+    shell: "/bin/sh",
+  });
+  click("完成");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+it("从简览切换工作区时不沿用原工作区的定位请求", async () => {
+  service.List.mockResolvedValue([a, b]);
+  service.Layout.mockResolvedValue({
+    sidebarOpen: true,
+    sidebarWidth: 260,
+    selected: a.id,
+    views: [
+      {
+        id: b.id,
+        expanded: false,
+        active: "shell",
+        tabs: [{ target: "shell", pinned: false, scrollTop: 123 }],
+      },
+    ],
+  });
+  render(<WorkspaceView />);
+  await screen.findByText(a.path);
+  click("展开 alpha");
+  click("Shell 路径");
+  await act(async () => handlers.get("desktop:open")?.({ data: b.id }));
+  screen.getByText(b.path);
+  expect(screen.getByRole("tabpanel").scrollTop).toBe(123);
+});

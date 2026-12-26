@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"sync"
 	"time"
 )
@@ -57,14 +58,24 @@ func (g *QuitGuard) expire(id string) {
 }
 
 // Ready 在主窗口注册保存监听之后、允许编辑之前调用。
-func (s *WorkspaceService) Ready() {
+func (s *WorkspaceService) Ready(ctx context.Context) error {
+	if s.windows != nil && !s.windows.fromMain(ctx) {
+		return errors.New("仅主窗口可注册退出保存")
+	}
 	s.guard.mu.Lock()
-	defer s.guard.mu.Unlock()
 	s.guard.isReady = true
+	s.guard.mu.Unlock()
+	if s.windows != nil {
+		s.windows.ready()
+	}
+	return nil
 }
 
 // FinishFlush 只接受当前退出请求，拒绝超时、重复或过期的确认。
 func (s *WorkspaceService) FinishFlush(ctx context.Context, id string, success bool) (bool, error) {
+	if s.windows != nil && !s.windows.fromMain(ctx) {
+		return false, errors.New("仅主窗口可确认退出保存")
+	}
 	g := s.guard
 	g.mu.Lock()
 	valid := id != "" && id == g.pending
@@ -78,6 +89,7 @@ func (s *WorkspaceService) FinishFlush(ctx context.Context, id string, success b
 	if !success {
 		g.pending = ""
 		g.mu.Unlock()
+		s.reportQuitFailure("工作区未保存，请打开主面板检查修改后重试。")
 		return true, nil
 	}
 	g.mu.Unlock()
@@ -88,6 +100,15 @@ func (s *WorkspaceService) FinishFlush(ctx context.Context, id string, success b
 	g.mu.Unlock()
 	if ok {
 		go g.quit()
+	} else if err != nil {
+		s.reportQuitFailure(err.Error())
 	}
 	return ok, err
+}
+
+// 隐藏和最小化时主面板的错误提示不可见，单独显示原生提示。
+func (s *WorkspaceService) reportQuitFailure(message string) {
+	if s.windows != nil && !s.windows.visible() {
+		s.windows.app.Dialog.Warning().SetTitle("已取消退出").SetMessage(message).Show()
+	}
 }

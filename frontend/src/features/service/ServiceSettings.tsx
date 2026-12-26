@@ -82,7 +82,7 @@ function ServiceFields({
         <ServiceControls
           book={book}
           id={s.id}
-          draftKey={s.key}
+          startNew={() => book.startNew(s.key)}
           disabled={disabled || (!s.id && !!book.error)}
         />
         <button className="button" disabled={!s.id} onClick={() => open(s.id)}>

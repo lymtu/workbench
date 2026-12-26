@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { Events } from "../../runtime";
+import { useEffect, useLayoutEffect, useState, useRef } from "react";
 import {
   CircleAlert,
   Folder,
@@ -18,7 +19,7 @@ import { TerminalPanel } from "./TerminalPanel";
 import { ServiceRows } from "../service/ServiceControls";
 import { ServicePanel } from "../service/ServicePanel";
 import { useServices } from "../service/useServices";
-import { useAppShell } from "./AppShell";
+import { Settings, useAppShell } from "./AppShell";
 import { viewFor, isTerminal, isService } from "./layout";
 import { useWorkspaces } from "./useWorkspaces";
 import { useExitFlush } from "./useExitFlush";
@@ -70,6 +71,35 @@ export function WorkspaceView() {
     useTerminals({ current, change, dispatch }, editors, locked);
   const appShell = useAppShell(editors);
   const books = useServices(items, editors);
+  const [settings, setSettings] = useState(false);
+  const [requested, setRequested] = useState("");
+  // 在 Ready 前订阅，等布局恢复完成再应用来自简览的选择。
+  useLayoutEffect(() => {
+    const stopOpen = Events.On("desktop:open", ({ data }) => {
+      if (typeof data === "string" && data) {
+        setSettings(false);
+        setRequested(data);
+      }
+    });
+    const stopSettings = Events.On("desktop:settings", () => {
+      setRequested("");
+      setSettings(true);
+    });
+    const stopHide = Events.On("desktop:hide", () => {
+      for (const editor of editors.values()) void editor.flush();
+    });
+    return () => {
+      stopOpen();
+      stopSettings();
+      stopHide();
+    };
+  }, [editors]);
+  useEffect(() => {
+    if (!items || busy || locked || !requested) return;
+    if (items.some((i) => i.id === requested))
+      dispatch({ type: "select", id: requested });
+    setRequested("");
+  }, [items, busy, locked, requested, dispatch]);
   const book = current && books.get(current.id);
   useEffect(() => {
     for (const view of layout.views) {
@@ -107,6 +137,12 @@ export function WorkspaceView() {
   const add = () => choose();
   return (
     <div inert={locked} className="flex h-screen overflow-hidden">
+      <Settings
+        shell={appShell}
+        disabled={busy || locked}
+        open={settings}
+        onOpenChange={setSettings}
+      />
       <nav className="bg-rail border-r p-2">
         <button
           className="icon size-9"
@@ -361,7 +397,7 @@ export function WorkspaceView() {
                         ? tab
                         : undefined
                     }
-                    jump={jump}
+                    jump={jump?.id === item.id ? jump.ticket : undefined}
                     editors={editors}
                     onScroll={(top) =>
                       tab &&

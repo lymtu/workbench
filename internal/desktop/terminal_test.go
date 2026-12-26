@@ -54,7 +54,9 @@ func newHarness(t *testing.T) *harness {
 		func(context.Context, Prompt) bool { h.prompts++; return h.accept },
 		Notifications{},
 	)
-	h.Ready()
+	if err := h.Ready(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

@@ -10,5 +10,8 @@ export type {
     Config,
     Layout,
     Terminal,
+    TrayService,
+    TraySnapshot,
+    TrayWorkspace,
     Workspace
 } from "./models.js";

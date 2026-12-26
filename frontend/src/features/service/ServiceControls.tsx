@@ -1,19 +1,20 @@
+import { ServiceLabel } from "./ServiceLabel";
 import { GroupRow } from "./GroupRow";
 import { Play, RotateCw, Square } from "lucide-react";
 import { isActive, statusText } from "./runtime";
-import type { WorkspaceServices } from "./useServices";
+import type { ServiceRuntime } from "./ServiceRuntime";
 
 export function ServiceControls({
   book,
   id,
   disabled,
-  draftKey,
+  startNew,
   compact = false,
 }: {
-  book: WorkspaceServices;
+  book: ServiceRuntime;
   id: string;
   disabled: boolean;
-  draftKey?: string;
+  startNew?: () => void;
   compact?: boolean;
 }) {
   const state = book.snapshot?.states.get(id);
@@ -39,8 +40,8 @@ export function ServiceControls({
         aria-label={compact ? label + " " + command : label}
         title={command ? label + " " + command : label}
         onClick={() =>
-          !id && draftKey
-            ? book.startNew(draftKey)
+          !id && startNew
+            ? startNew()
             : book.run(id, active ? "StopService" : "StartService")
         }
       >
@@ -68,7 +69,7 @@ export function ServiceMessage({
   book,
   id,
 }: {
-  book: WorkspaceServices;
+  book: ServiceRuntime;
   id: string;
 }) {
   const state = book.snapshot?.states.get(id);
@@ -92,10 +93,13 @@ export function ServiceRows({
   active,
   open,
 }: {
-  book: WorkspaceServices;
+  book: ServiceRuntime;
   disabled: boolean;
   active?: string;
-  open: (target: `group:${string}` | `config:${string}`, pin?: boolean) => void;
+  open?: (
+    target: `group:${string}` | `config:${string}`,
+    pin?: boolean,
+  ) => void;
 }) {
   return (
     <>
@@ -104,15 +108,14 @@ export function ServiceRows({
         return (
           <div key={id}>
             <div className="flex items-center gap-0.5">
-              <button
+              <ServiceLabel
                 className="row min-w-0"
                 aria-current={
                   active === "config:" + id || active === "service:" + id
                 }
                 title={command + " · " + statusText(state)}
                 disabled={disabled}
-                onClick={() => open(`config:${id}`)}
-                onDoubleClick={() => open(`config:${id}`, true)}
+                open={open ? (pin) => open(`config:${id}`, pin) : undefined}
               >
                 <span
                   className={
@@ -125,7 +128,7 @@ export function ServiceRows({
                   }
                 />
                 <span className="font-mono truncate">{command}</span>
-              </button>
+              </ServiceLabel>
               <ServiceControls
                 compact
                 book={book}
@@ -144,7 +147,7 @@ export function ServiceRows({
           book={book}
           disabled={disabled}
           selected={active === "group:" + group.id}
-          open={(pin) => open(`group:${group.id}`, pin)}
+          open={open ? (pin) => open(`group:${group.id}`, pin) : undefined}
         />
       ))}
     </>

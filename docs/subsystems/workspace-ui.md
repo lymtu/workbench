@@ -1,11 +1,12 @@
 # 工作区主窗口
 
-[根路由](../../frontend/src/main.tsx) 挂载[工作区视图](../../frontend/src/features/workspace/WorkspaceView.tsx)。界面跟随系统浅色或深色外观。左侧图标在工作区与应用设置之间切换。「工作台」旁的按钮折叠或展开工作区树，拖动分隔线调整树宽。标题栏左上方为原生窗口按钮留出空间，空白区域可拖动窗口。
+[根路由](../../frontend/src/main.tsx) 挂载[工作区视图](../../frontend/src/features/workspace/WorkspaceView.tsx)。界面跟随系统浅色或深色外观。左侧图标在工作区与应用设置之间切换。「工作台」旁的按钮折叠或展开工作区树，拖动分隔线调整树宽。[标题栏](../../frontend/src/features/workspace/shell.css)含下边框高 41px，左侧为原生窗口按钮预留 88px。折叠侧栏和切换到设置页时保留该区域。标题栏空白处可拖动窗口，按钮和标签栏不参与拖动。根视口禁止滚动和边缘回弹，工作区列表与内容区独立滚动。
 
 ## 选择与导航
 
 - 右侧箭头只展开或收起下层。服务和服务组同级显示，行右侧的启停按钮不改变当前视图。点击工作区名称或下层的[服务或服务组](service-ui.md)时，右侧打开同一[配置页](../../frontend/src/features/workspace/ConfigPage.tsx)，按配置项标识定位区块并短暂高亮。
 - 每个工作区只有一个「工作区配置」标签。预览用斜体显示，双击列表行或标签可固定，固定后显示图钉。切换定位区块时保留固定状态，删除当前定位的服务或组后回到工作区区块。旧布局中多个配置标签合并，优先保留活动配置的位置。关闭最后一个标签后仍可从主区域重新打开配置。
+- 标签过多时保持单行并隐藏滚动条。可用触控板横向滑动，或在标签栏上转动鼠标滚轮。切换标签、调整窗口或侧栏宽度、标签标题宽度变化时，标签栏横向滚动至活动标签可见。
 - 从标签栏的 `+` 菜单新建[普通终端](terminal-ui.md)或打开[版本管理](vcs-ui.md)。两种标签直接固定，独立于配置预览。每个工作区复用一个 `vcs` 标签，只有当前工作区的活动版本页会加载并发起查询。
 - [布局状态](../../frontend/src/features/workspace/layout.ts) 记录选中工作区、列表显隐和宽度、各工作区的展开状态、标签顺序、固定标志、活动标签及各配置标签滚动位置。首次加载时读取布局，未指定工作区时默认选中第一项。布局按顺序写入，写入未完成时只继续提交最新快照，失败可重试。切换[顶部标签](../../frontend/src/features/workspace/WorkspaceTabs.tsx)或重启时恢复对应滚动位置，点击列表行时优先定位所选区块。
 
@@ -37,4 +38,4 @@
 
 ## 验证
 
-在仓库根目录运行 `npm --prefix frontend test` 和 `npm --prefix frontend run build`。[组件测试](../../frontend/src/features/workspace/WorkspaceView.test.tsx) 模拟桌面绑定，覆盖目录操作、布局恢复、展开和固定、配置手动保存、日志限制的保存时机、待清理状态与重试、失败重试、响应乱序、分隔线键盘调宽、退出检查及超时取消。[布局测试](../../frontend/src/features/workspace/ShellLayout.test.tsx)覆盖合并旧标签与删除后的回退。构建保留对 `/wails/runtime.js` 的引用。实际目录选择、分隔线拖动、高亮与滚动效果需在 Wails 内验证。
+在仓库根目录运行 `npm --prefix frontend test` 和 `npm --prefix frontend run build`。[组件测试](../../frontend/src/features/workspace/WorkspaceView.test.tsx) 模拟桌面绑定，覆盖目录操作、布局恢复、展开和固定、配置手动保存、日志限制的保存时机、待清理状态与重试、失败重试、响应乱序、标签栏滚轮横移与尺寸变化时的活动项定位、分隔线键盘调宽、退出检查及超时取消。[布局测试](../../frontend/src/features/workspace/ShellLayout.test.tsx)覆盖合并旧标签与删除后的回退。构建保留对 `/wails/runtime.js` 的引用。实际目录选择、分隔线拖动、高亮与滚动效果需在 Wails 内验证。

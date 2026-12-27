@@ -6,7 +6,7 @@
 
 [窗口控制](../../internal/desktop/windows.go) 创建主窗口 `main` 和初始隐藏的简览 `tray`。两者都保留原 WebView。切换 Dock 图标的调用在后台串行执行，避免阻塞 AppKit 主线程。
 
-主窗口使用 Wails 的 `MacTitleBarHidden`，内容延伸到窗口顶部，保留 macOS 原生关闭、最小化和全屏按钮。前端用 `--wails-draggable: drag` 标记拖动区域，交互控件使用 `no-drag`。
+主窗口使用 Wails 的 `MacTitleBarHiddenInset`，内容延伸到窗口顶部。AppKit 在透明工具栏内排列原生关闭、最小化和全屏按钮。前端顶栏的内容区高 40 px，下方另有 1 px 分隔线。前端用 `--wails-draggable: drag` 标记拖动区域，交互控件使用 `no-drag`。
 
 主窗口的原生单选对话框按用途区分。`ChooseFile()` 选择 Shell 可执行文件或环境变量文件，显示包括 `.env` 在内的隐藏文件。`ChooseServiceDirectory()` 选择工作目录。两者只返回路径，取消时返回空字符串，由调用方保留原值。
 

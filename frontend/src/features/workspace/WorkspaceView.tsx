@@ -142,7 +142,10 @@ export function WorkspaceView() {
   }, [sidebarOpen, current, settings]);
   if (initError)
     return (
-      <main role="alert" className="pt-12 px-5 text-danger">
+      <main
+        role="alert"
+        className="h-full overflow-auto pt-12 px-5 text-danger"
+      >
         {initError}{" "}
         <Button variant="outline" onClick={() => window.location.reload()}>
           重新加载
@@ -153,7 +156,7 @@ export function WorkspaceView() {
   const expanded = !!items && sidebarOpen;
   // 图标栏占 48px，标题再留 40px，避开原生窗口控制按钮。
   const title = (
-    <div className="window-bar bar gap-2 pl-10 pr-2 bg-panel shrink-0">
+    <div className="window-bar bar gap-2 pl-[40px] pr-2 bg-panel shrink-0">
       <span className="flex-1 font-semibold tracking-wide">工作台</span>
       <Button
         variant="ghost"
@@ -171,9 +174,12 @@ export function WorkspaceView() {
     </div>
   );
   return (
-    <div inert={locked} className="flex h-screen overflow-hidden">
-      <nav className="flex flex-col shrink-0 w-12 bg-panel items-center pb-2">
-        <div className="window-bar h-11 border-b w-full mb-2" />
+    <div
+      inert={locked}
+      className="workspace-window flex h-full overflow-hidden"
+    >
+      <nav className="flex flex-col shrink-0 w-[48px] bg-panel items-center pb-2">
+        <div className="window-bar bar w-full mb-2" />
         <Button
           variant="ghost"
           size="icon-lg"
@@ -214,7 +220,7 @@ export function WorkspaceView() {
       <div
         className={
           settings
-            ? "invisible absolute inset-y-0 left-12 right-0"
+            ? "invisible absolute inset-y-0 left-[48px] right-0"
             : "flex-1 min-w-0"
         }
         inert={settings}
@@ -251,9 +257,9 @@ export function WorkspaceView() {
               {title}
               <aside
                 id="workspaces"
-                className="bg-panel border-l h-[calc(100%-44px)]"
+                className="bg-panel border-l h-[calc(100%-var(--window-bar-height))]"
               >
-                <header className="flex items-center h-11 justify-between pl-4 pr-2 text-muted text-xs">
+                <header className="flex items-center h-[44px] justify-between pl-4 pr-2 text-muted text-xs">
                   <h2 className="font-semibold">工作区</h2>
                   <Button
                     variant="ghost"
@@ -360,7 +366,7 @@ export function WorkspaceView() {
               }
             >
               <main className="flex flex-col h-full min-w-0" aria-busy={busy}>
-                <div className="flex shrink-0 h-11 bg-panel">
+                <div className="flex shrink-0 h-[var(--window-bar-height)] bg-panel">
                   {!expanded && title}
                   <div className="bar min-w-0 flex-1 px-1 window-bar">
                     <WorkspaceTabs

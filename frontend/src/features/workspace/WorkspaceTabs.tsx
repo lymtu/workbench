@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import {
@@ -51,15 +51,42 @@ export function WorkspaceTabs({
   closeTerminal,
 }: Props) {
   const selected = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    selected.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [view?.id, view?.active, terminals]);
+  useLayoutEffect(() => {
+    const tab = selected.current;
+    const list = tab?.parentElement;
+    if (!tab || !list) return;
+    // 只移动标签栏，避免 scrollIntoView 连带滚动外层面板。
+    const reveal = () => {
+      const bounds = list.getBoundingClientRect();
+      const item = tab.getBoundingClientRect();
+      if (item.left < bounds.left) list.scrollLeft += item.left - bounds.left;
+      else if (item.right > bounds.right)
+        list.scrollLeft += item.right - bounds.right;
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(list);
+    for (const child of list.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, [view?.id, view?.active, view?.tabs]);
   return (
     <header className="window-bar flex-1 min-w-0 flex items-center pr-2 gap-2 text-muted">
       {current && view && view.tabs.length ? (
         <TabsList
           aria-label="工作区标签"
-          className="flex justify-start gap-1 overflow-x-auto p-0.5 rounded-none [scrollbar-width:none]"
+          className="workspace-tabs flex min-w-0 justify-start gap-1 p-0.5 rounded-none"
+          onWheel={(event) => {
+            if (event.deltaX || event.ctrlKey || event.shiftKey) return;
+            const list = event.currentTarget;
+            if (list.scrollWidth <= list.clientWidth) return;
+            const unit =
+              event.deltaMode === 1
+                ? list.clientHeight
+                : event.deltaMode === 2
+                  ? list.clientWidth
+                  : 1;
+            list.scrollLeft += event.deltaY * unit;
+          }}
         >
           {view.tabs.map((tab) => {
             const { target, pinned } = tab;
@@ -82,7 +109,7 @@ export function WorkspaceTabs({
                 key={target}
                 ref={target === view.active ? selected : null}
                 className={
-                  "flex h-7 shrink-0 items-center rounded-md pr-1 " +
+                  "flex h-7 max-w-full shrink-0 items-center rounded-md pr-1 " +
                   (view.active === target
                     ? "bg-surface text-ink shadow-xs ring-1 ring-line"
                     : "hover:bg-rail")
@@ -90,7 +117,7 @@ export function WorkspaceTabs({
               >
                 <TabsTrigger
                   value={target}
-                  className="group-data-[variant=default]/tabs-list:data-[state=active]:shadow-none data-[state=active]:bg-transparent gap-2 pl-2.5 pr-1"
+                  className="min-w-0 after:hidden group-data-[variant=default]/tabs-list:data-[state=active]:shadow-none data-[state=active]:bg-transparent gap-2 pl-2.5 pr-1"
                   disabled={busy}
                   title={pinned ? label : "双击固定标签"}
                   onClick={(event) => {

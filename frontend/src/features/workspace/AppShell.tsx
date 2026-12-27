@@ -39,7 +39,7 @@ export function Settings({
     (shell.draft && !shell.draft.startsWith("/")) || limits.invalid;
   return (
     <main className="flex flex-col flex-1 min-w-0">
-      <header className="window-bar bar pl-10 bg-panel gap-3">
+      <header className="window-bar bar pl-[40px] bg-panel gap-3">
         <Button variant="ghost" size="sm" onClick={back}>
           <ArrowLeft />
           返回工作区

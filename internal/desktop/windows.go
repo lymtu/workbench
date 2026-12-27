@@ -21,16 +21,20 @@ type Windows struct {
 	activity  windowActivity
 }
 
+func mainWindowOptions() application.WebviewWindowOptions {
+	return application.WebviewWindowOptions{
+		Name:  "main",
+		Title: "Workbench",
+		URL:   "/",
+		Mac:   application.MacWindow{TitleBar: application.MacTitleBarHiddenInset},
+	}
+}
+
 func NewWindows(app *application.App) *Windows {
 	w := &Windows{
 		app:  app,
 		dock: dock.New(),
-		Main: app.Window.NewWithOptions(application.WebviewWindowOptions{
-			Name:  "main",
-			Title: "Workbench",
-			URL:   "/",
-			Mac:   application.MacWindow{TitleBar: application.MacTitleBarHidden},
-		}),
+		Main: app.Window.NewWithOptions(mainWindowOptions()),
 		Panel: app.Window.NewWithOptions(application.WebviewWindowOptions{
 			Name:            "tray",
 			Title:           "Workbench 简览",

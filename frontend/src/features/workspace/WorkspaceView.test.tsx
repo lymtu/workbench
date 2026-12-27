@@ -1718,3 +1718,50 @@ it("新建版本标签保留配置预览，同工作区复用，恢复时只挂�
   expect(screen.queryByText("历史 · 1")).toBeNull();
   expect(service.OpenTerminal).not.toHaveBeenCalled();
 });
+
+it("标签溢出时滚轮横移，宽度变化后只在标签栏内显示活动项", async () => {
+  let resizeTabs: (() => void) | undefined;
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      callback: () => void;
+      constructor(callback: () => void) {
+        this.callback = callback;
+      }
+      observe(element: Element) {
+        if (element.matches('[role="tablist"]')) resizeTabs = this.callback;
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  service.List.mockResolvedValue([a]);
+  render(<WorkspaceView />);
+  await screen.findByText("继承应用默认 Shell");
+  const list = screen.getByRole("tablist", { name: "工作区标签" });
+  const active = screen.getByRole("tab", { selected: true }).parentElement;
+  if (!active || !resizeTabs) throw new Error("未监听活动标签尺寸");
+  fireEvent.wheel(list, { deltaY: 20 });
+  expect(list.scrollLeft).toBe(0);
+  Object.defineProperties(list, {
+    clientWidth: { value: 200 },
+    scrollWidth: { value: 600 },
+  });
+  fireEvent.wheel(list, { deltaY: 50 });
+  fireEvent.wheel(list, { deltaX: 10, deltaY: 5 });
+  fireEvent.wheel(list, { ctrlKey: true, deltaY: 5 });
+  expect(list.scrollLeft).toBe(50);
+
+  vi.spyOn(list, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(100, 0, 200, 32),
+  );
+  vi.spyOn(active, "getBoundingClientRect")
+    .mockReturnValueOnce(new DOMRect(250, 2, 100, 28))
+    .mockReturnValueOnce(new DOMRect(75, 2, 100, 28));
+  resizeTabs();
+  expect(list.scrollLeft).toBe(100);
+  resizeTabs();
+  expect(list.scrollLeft).toBe(75);
+  expect(list.scrollTop).toBe(0);
+  expect(document.documentElement.scrollLeft).toBe(0);
+});

@@ -67,6 +67,7 @@ Workbench 是本地项目工作台，桌面端使用 Go 和 Wails v3，前端使
 
 ### 提交信息
 
+- Codex 参与编写的提交保留原作者，在提交信息末尾空一行后加上 `Co-authored-by: Codex <codex@openai.com>`。不为补署名改写已有提交。
 - 遵循 Conventional Commits，标题格式为 `<type>(<scope>): <description>`。类型和作用域使用小写英文，冒号后留一个空格。用中文动词短语说明具体改动，末尾不加句号。
 - 按主要目的选择类型。常用类型有 `feat`（功能）、`fix`（修复）、`refactor`（重构）、`docs`（文档）、`test`（测试）和 `chore`（工程维护）。
 - 作用域标明受影响的模块或主题，如 `docs(agent): 规范提交信息`。全局改动可省略作用域，如 `chore: 初始化 Wails v3 和 React 工程骨架`。

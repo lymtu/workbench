@@ -1,3 +1,5 @@
+import { SelectField } from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
 import {
   Component,
   useState,
@@ -12,6 +14,18 @@ import { FileDiff, WorkerPoolContextProvider } from "@pierre/diffs/react";
 import DiffWorker from "@pierre/diffs/worker/worker.js?worker";
 import type { File, Patch } from "../../../bindings/workbench/internal/vcs";
 import { treePath } from "./Files";
+
+const theme = { light: "github-light", dark: "github-dark" } as const;
+
+// Sonoma 早期 WebKit 不识别 light-dark()。仅将固定的应用样式送入组件的 Shadow DOM。
+const lineBackgrounds = `
+  [data-line-type="change-addition"] {
+    --diffs-computed-diff-line-bg: var(--diffs-bg-addition-override) !important;
+  }
+  [data-line-type="change-deletion"] {
+    --diffs-computed-diff-line-bg: var(--diffs-bg-deletion-override) !important;
+  }
+`;
 
 class PatchBoundary extends Component<{ children: ReactNode; text: string }> {
   state = { failed: false };
@@ -39,7 +53,15 @@ function PatchContent({
   return (
     <FileDiff
       fileDiff={fileDiff}
-      options={{ diffStyle, disableFileHeader: true }}
+      options={{
+        diffStyle,
+        disableFileHeader: true,
+        theme,
+        themeType: "system",
+        diffIndicators: "classic",
+        disableBackground: false,
+        unsafeCSS: lineBackgrounds,
+      }}
     />
   );
 }
@@ -87,28 +109,32 @@ export default function Diff({
         <span title={title} className="flex-1 truncate text-xs select-text">
           {title}
         </span>
-        <select
+        <SelectField
+          className="w-auto shrink-0 text-xs"
+          size="sm"
           aria-label="差异布局"
           value={layout}
-          onChange={(e) => {
-            const value = e.target.value;
+          options={[
+            { value: "auto", label: "自动" },
+            { value: "unified", label: "单栏" },
+            { value: "split", label: "双栏" },
+          ]}
+          onValueChange={(value) => {
             if (value === "auto" || value === "unified" || value === "split")
               setLayout(value);
           }}
-        >
-          <option value="auto">自动</option>
-          <option value="unified">单栏</option>
-          <option value="split">双栏</option>
-        </select>
-        <button
-          className="icon size-7"
+        />
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="text-muted"
           aria-label={action}
           title={action}
           onClick={toggle}
           disabled={!file && !maximized}
         >
           {maximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-        </button>
+        </Button>
       </header>
       <div
         className="vcs-patch flex-1 overflow-auto select-text"
@@ -125,7 +151,7 @@ export default function Diff({
                 poolSize: 1,
                 workerFactory: () => new DiffWorker(),
               }}
-              highlighterOptions={{}}
+              highlighterOptions={{ theme }}
             >
               <PatchContent text={patch.text} diffStyle={diffStyle} />
             </WorkerPoolContextProvider>

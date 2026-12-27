@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import { useEffect, useRef, useState } from "react";
 import { FileTree } from "@pierre/trees";
 import type { File } from "../../../bindings/workbench/internal/vcs";
@@ -62,13 +63,14 @@ export default function Files({
     return (
       <div className="overflow-auto">
         {files.map((file) => (
-          <button
-            className="row break-all"
+          <Button
+            variant="ghost"
+            className="h-auto w-full justify-start whitespace-normal break-all text-left"
             key={treePath(file)}
             onClick={() => select(file)}
           >
             {file.status} {treePath(file)}
-          </button>
+          </Button>
         ))}
       </div>
     );

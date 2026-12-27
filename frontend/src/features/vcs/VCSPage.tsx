@@ -1,3 +1,5 @@
+import { SelectField } from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
 import { useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Group, Panel, Separator } from "react-resizable-panels";
@@ -45,38 +47,47 @@ export default function VCSPage({ id }: { id: string }) {
       <header className="flex gap-2 px-3 items-center h-10 border-b shrink-0 overflow-x-auto">
         {available && tool && (
           <>
-            <select
+            <SelectField
+              className="w-auto shrink-0 text-xs"
+              size="sm"
               aria-label="版本工具"
               value={tool}
               disabled={!active || saving || !(available.git && available.jj)}
-              onChange={(e) => {
+              options={[
+                { value: "jj", label: "jj", disabled: !available.jj },
+                { value: "git", label: "Git", disabled: !available.git },
+              ]}
+              onValueChange={(value) => {
                 setCount(100);
                 maximize(false);
-                void choose(e.target.value);
+                void choose(value);
               }}
-            >
-              {available.jj && <option value="jj">jj</option>}
-              {available.git && <option value="git">Git</option>}
-            </select>
-            <select
+            />
+            <SelectField
+              className="w-auto shrink-0 text-xs"
+              size="sm"
               aria-label="历史范围"
               disabled={!active || saving}
               value={all ? "all" : "default"}
-              onChange={(e) => {
-                setAll(e.target.value === "all");
+              options={[
+                {
+                  value: "default",
+                  label: tool === "git" ? "从 HEAD 可达" : "默认历史",
+                },
+                { value: "all", label: "全部历史" },
+              ]}
+              onValueChange={(value) => {
+                setAll(value === "all");
                 setCount(100);
                 maximize(false);
               }}
-            >
-              <option value="default">
-                {tool === "git" ? "从 HEAD 可达" : "默认历史"}
-              </option>
-              <option value="all">全部历史</option>
-            </select>
+            />
           </>
         )}
-        <button
-          className="icon size-7 ml-auto"
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="text-muted ml-auto"
           aria-label="刷新版本历史"
           title="刷新版本历史"
           disabled={!activityError && (!active || saving || pending)}
@@ -86,7 +97,7 @@ export default function VCSPage({ id }: { id: string }) {
             size={14}
             className={pending && active ? "animate-spin" : ""}
           />
-        </button>
+        </Button>
       </header>
       {saveError && (
         <p className="px-3 text-danger" role="alert">

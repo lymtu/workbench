@@ -85,6 +85,7 @@ const staged = {
 const unstaged = { ...staged, stage: "unstaged", oldPath: "", status: "M" };
 let width: (px: number) => void;
 beforeEach(() => {
+  HTMLElement.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -112,6 +113,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
   vi.unstubAllGlobals();
   vi.resetAllMocks();
 });
@@ -122,8 +124,13 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
-function change(name: string, value: string) {
-  fireEvent.change(screen.getByLabelText(name), { target: { value } });
+async function change(name: string, value: string) {
+  fireEvent.keyDown(screen.getByLabelText(name), { key: "Enter" });
+  await act(async () =>
+    fireEvent.keyDown(screen.getByRole("option", { name: value }), {
+      key: "Enter",
+    }),
+  );
 }
 function refresh() {
   fireEvent.click(screen.getByLabelText("刷新版本历史"));
@@ -262,18 +269,20 @@ it("保存工具成功才查询新工具，旧范围的迟到结果不覆盖当�
   );
   const page = render(<VCSPage id="a" />);
   await screen.findByLabelText("历史范围");
-  await act(async () => change("历史范围", "all"));
+  await change("历史范围", "全部历史");
   await act(async () => finish({ rows: [], truncated: false }));
   expect(screen.getAllByText("同名")).toHaveLength(2);
   expect(service.VCSHistory).toHaveBeenLastCalledWith("a", "jj", true);
   service.SetVCSTool.mockRejectedValueOnce(new Error("写入失败"));
-  await act(async () => change("版本工具", "git"));
+  await change("版本工具", "Git");
+  await screen.findByText("没有文件变更");
   expect(screen.getByRole("alert").textContent).toContain("写入失败");
   expect(service.VCSHistory).not.toHaveBeenCalledWith("a", "git", true);
   service.SetVCSTool.mockImplementation(async (_, selected) => {
     service.VCSTools.mockResolvedValue({ git: true, jj: true, selected });
   });
-  await act(async () => change("版本工具", "git"));
+  await change("版本工具", "Git");
+  await screen.findByText("没有文件变更");
   expect(service.SetVCSTool).toHaveBeenCalledWith("a", "git");
   expect(service.VCSHistory).toHaveBeenLastCalledWith("a", "git", true);
   service.VCSTools.mockResolvedValue({ git: false, jj: false, selected: "" });
@@ -306,7 +315,7 @@ it("暂存和未暂存记录分别查询，忽略旧差异，手动布局优先�
   expect(style()).toBe("unified");
   act(() => width(940));
   expect(style()).toBe("split");
-  change("差异布局", "split");
+  await change("差异布局", "双栏");
   act(() => width(450));
   expect(style()).toBe("split");
   fireEvent.click(screen.getByLabelText("最大化差异"));
@@ -315,7 +324,10 @@ it("暂存和未暂存记录分别查询，忽略旧差异，手动布局优先�
   screen.getByLabelText("调整历史高度");
   expect(tree.initialSelectedPaths).toEqual(["未暂存/子目录/文件"]);
   await act(async () => refresh());
-  expect(screen.getByLabelText("差异布局")).toHaveProperty("value", "split");
+  expect(screen.getByLabelText("差异布局")).toHaveProperty(
+    "textContent",
+    "双栏",
+  );
   expect(service.VCSPatch).toHaveBeenLastCalledWith(
     "a",
     "jj",
@@ -376,4 +388,65 @@ it("无文本块的重命名保留原始补丁", async () => {
   });
   render(<VCSPage id="a" />);
   await screen.findByText(/rename from a/);
+});
+
+it("Git 合并的两条轨道贯穿连接行，虚拟工作区不连向其他分支", async () => {
+  const merge = { ...next, parents: ["left", "right"] };
+  const left = { ...next, id: "left", parents: ["base"] };
+  const right = { ...next, id: "right", parents: ["base"] };
+  service.VCSHistory.mockResolvedValue({
+    rows: [
+      { graph: "● ", commit: { ...head, id: "working", parents: ["right"] } },
+      { graph: "*   ", commit: merge },
+      { graph: "|\\  ", commit: null },
+      { graph: "| * ", commit: right },
+      { graph: "* | ", commit: left },
+      { graph: "|/  ", commit: null },
+      { graph: "* ", commit: { ...next, id: "base" } },
+    ],
+    truncated: false,
+  });
+  const { container } = render(<VCSPage id="a" />);
+  await screen.findByText("没有文件变更");
+  expect(
+    screen.getAllByRole("columnheader").map((cell) => cell.textContent),
+  ).toEqual(["引用", "提交图", "描述", "日期", "作者", "提交 ID"]);
+  const lanes = Array.from(
+    container.querySelectorAll("tbody td:nth-child(2) svg"),
+  );
+  expect(
+    lanes.map((svg) =>
+      Array.from(svg.querySelectorAll("path"), (path) =>
+        path.getAttribute("d"),
+      ),
+    ),
+  ).toEqual([
+    [],
+    ["M10 16V32"],
+    ["M0 0V12", "M-10 0L10 12"],
+    ["M0 0V32", "M30 0V16", "M30 16V32"],
+    ["M10 0V16", "M10 16V32", "M0 0V32"],
+    ["M0 0V12", "M10 0L-10 12"],
+    ["M10 0V16"],
+  ]);
+  expect(lanes[1].querySelector("g")?.getAttribute("stroke")).not.toBe(
+    lanes[3].querySelector("g")?.getAttribute("stroke"),
+  );
+});
+
+it("jj 工作副本和省略标记保留可见符号，遇未知符号时整图使用等宽原文", async () => {
+  const { container } = render(<VCSPage id="a" />);
+  await screen.findByText("没有文件变更");
+  screen.getByText("@", { selector: "svg text" });
+  screen.getByText("~");
+  screen.getByText("已省略部分提交");
+  service.VCSHistory.mockResolvedValue({
+    rows: [rows[0], { graph: "┊ ? ", commit: null }, rows[2]],
+    truncated: false,
+  });
+  await act(async () => refresh());
+  expect(container.querySelectorAll("tbody td:nth-child(2) svg")).toHaveLength(
+    0,
+  );
+  expect(screen.getByText("┊ ?").classList.contains("font-mono")).toBe(true);
 });

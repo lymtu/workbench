@@ -119,10 +119,11 @@ func TestRetry(t *testing.T) {
 					t.Fatalf("attempts %d, state %+v", attempts.Load(), state)
 				}
 				_, data, err := m.Lookup(state.RunID).Read(t.Context(), 0)
-				if state.RunStart > uint64(len(data)) || string(data[state.RunStart:]) != "attempt\r\n" {
+				if state.RunStart > uint64(len(data)) || !strings.HasPrefix(string(data[state.RunStart:]), "attempt\r\n") {
 					t.Fatalf("retry boundary %d in %q", state.RunStart, data)
 				}
-				if err != nil || strings.Count(string(data), "重新启动") != 2 {
+				hasHistory := strings.Count(string(data), "重新启动") == 2 && strings.Count(string(data), "停止") == 3
+				if err != nil || !hasHistory {
 					t.Fatalf("retry output %q, %v", data, err)
 				}
 				return

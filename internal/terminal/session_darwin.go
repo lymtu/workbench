@@ -84,7 +84,7 @@ func Start(opts Options) (*Session, error) {
 		s.output.end = prev.output.end
 		s.output.ring = prev.output.ring
 		prev.output.mu.Unlock()
-		s.output.append([]byte(s.restartSeparator(prev.runStart)))
+		s.output.append(separator("重新启动"))
 		s.runStart = s.output.end
 	}
 	var record func([]byte)
@@ -95,14 +95,18 @@ func Start(opts Options) (*Session, error) {
 	return s, nil
 }
 
-// restartSeparator 只检查本轮复制来的输出，避免更早的分隔线影响纯文本日志。
-func (s *Session) restartSeparator(start uint64) string {
+func separator(action string) []byte {
+	return []byte("── " + time.Now().Format(time.DateTime) + " " + action + " ──\r\n")
+}
+
+// 停止时恢复普通屏，后续重启行可直接接在停止行之后。
+func (s *Session) stopSeparator() []byte {
 	// CAN 截断未结束的转义序列。1047l 返回普通屏，不恢复可能过期的光标。
 	// DECSTR 重置滚动区域，但不清理 xterm 的鼠标协议和编码。
 	const reset = "\x18\x1b[?1047l\x1b[?9;1000;1002;1003;1004;1006;1016;2004;2026l\x1b[!p\x1b[0m"
 	o := &s.output
 	position := ""
-	for i := o.end - min(o.end-start, historySize); i < o.end; i++ {
+	for i := o.end - min(o.end-s.runStart, historySize); i < o.end; i++ {
 		// ESC 或 UTF-8 编码的 C1 控制符可能改变光标行。移至视窗底部再换行，
 		// 以免未退出的备用屏或上移的光标导致普通屏的旧行被覆盖。
 		b := o.ring[i%historySize]
@@ -116,7 +120,7 @@ func (s *Session) restartSeparator(start uint64) string {
 			break
 		}
 	}
-	return reset + position + "\r\n── " + time.Now().Format(time.DateTime) + " 重新启动 ──\r\n"
+	return append([]byte(reset+position+"\r\n"), separator("停止")...)
 }
 
 // Configure nonblocking I/O before spawning so setup failures cannot orphan a child.
@@ -209,6 +213,9 @@ func (s *Session) run(cmd *exec.Cmd, record func([]byte)) {
 	s.fdMu.Lock()
 	s.master.Close()
 	s.fdMu.Unlock()
+	if s.isService {
+		s.output.append(s.stopSeparator())
+	}
 	close(s.done)
 	s.output.finish(readErr)
 }

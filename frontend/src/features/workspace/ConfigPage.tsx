@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import * as Tabs from "@radix-ui/react-tabs";
+import { TabsContent } from "@/components/ui/tabs";
 import { FolderOpen, Unlink, Terminal } from "lucide-react";
 import type { Workspace } from "../../../bindings/workbench/internal/desktop";
-import { AppShell, type useAppShell } from "./AppShell";
+import { Button } from "@/components/ui/button";
+import { ConfigDialog, ExitError } from "./ConfigDialog";
+import { PathField } from "./PathField";
 import { ServiceSettings } from "../service/ServiceSettings";
 import type { WorkspaceServices } from "../service/useServices";
 import type { Editors } from "./useExitFlush";
@@ -45,9 +47,16 @@ function RemoveReference({
   }
   return (
     <AlertDialog onOpenChange={preview}>
-      <AlertDialogTrigger className="button text-danger" disabled={disabled}>
-        <Unlink size={14} />
-        移除引用
+      <AlertDialogTrigger asChild>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="text-danger"
+          disabled={disabled}
+        >
+          <Unlink size={14} />
+          移除引用
+        </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogTitle className="font-semibold text-base">
@@ -78,10 +87,10 @@ function RemoveReference({
           工作台将清除该工作区的配置和工作台保存的服务日志。目录及其中的文件会保留。
         </AlertDialogDescription>
         <div className="flex justify-end gap-2">
-          <AlertDialogCancel className="button">取消</AlertDialogCancel>
+          <AlertDialogCancel>取消</AlertDialogCancel>
           <AlertDialogAction
             disabled={disabled || !tasks}
-            className="button destructive"
+            variant="destructive"
             onClick={() => tasks && onRemove(tasks.map((task) => task.runId))}
           >
             确认移除
@@ -94,6 +103,7 @@ function RemoveReference({
 
 export function ConfigPage({
   current,
+  exitError,
   busy,
   choose,
   remove,
@@ -102,11 +112,11 @@ export function ConfigPage({
   editors,
   onScroll,
   book,
-  appShell,
   openService,
   locate,
 }: {
   current: Workspace;
+  exitError: string;
   busy: boolean;
   choose: (target: Workspace) => void;
   remove: (target: Workspace, runIds: string[]) => void;
@@ -114,7 +124,6 @@ export function ConfigPage({
   jump?: symbol;
   editors: Editors;
   book?: WorkspaceServices;
-  appShell: ReturnType<typeof useAppShell>;
   locate: (id: string) => void;
   openService: (id: string) => void;
   onScroll: (top: number) => void;
@@ -150,136 +159,121 @@ export function ConfigPage({
   }, [tab?.target, jump, !!book?.saved]);
   if (!tab) return null;
   return (
-    <Tabs.Content
-      value={tab.target}
-      ref={page}
-      className="flex-1 overflow-auto focus:outline-none"
-      onScroll={(e) => onScroll(e.currentTarget.scrollTop)}
-    >
-      <div className="w-full max-w-3xl mx-auto px-[6%] py-8">
-        <section
-          className="-mx-4 px-4 py-4 rounded-lg scroll-mt-8"
-          data-config="workspace"
-        >
-          <div className="flex items-center gap-3">
-            <div className="grid place-items-center size-10 shrink-0 rounded-xl bg-selected text-accent">
-              <FolderOpen size={22} />
+    <ExitError value={exitError}>
+      <TabsContent
+        value={tab.target}
+        ref={page}
+        className="flex-1 overflow-auto focus:outline-none"
+        onScroll={(e) => onScroll(e.currentTarget.scrollTop)}
+      >
+        <div className="w-full max-w-4xl mx-auto px-[5%] py-5">
+          <section
+            className="-mx-4 px-4 py-4 rounded-lg scroll-mt-8"
+            data-config="workspace"
+          >
+            <div className="flex items-center gap-3">
+              <div className="grid place-items-center size-10 shrink-0 rounded-xl bg-selected text-accent">
+                <FolderOpen size={22} />
+              </div>
+              <h1 className="text-xl font-semibold break-all">
+                {current.name}
+              </h1>
             </div>
-            <h1 className="text-xl font-semibold break-all">{current.name}</h1>
-          </div>
-          <div className="mt-8 border-b pb-3 flex items-center gap-3 justify-between flex-wrap">
-            <h2 className="font-medium">本地目录</h2>
-            <span
-              className={
-                current.available
-                  ? "text-muted text-xs"
-                  : "text-warning text-xs"
-              }
-            >
+            <div className="mt-5 flex items-center gap-3 justify-between flex-wrap">
+              <h2 className="font-medium">本地目录</h2>
               <span
                 className={
-                  "inline-block size-1.5 rounded-full mr-2 align-middle " +
-                  (current.available ? "bg-success" : "bg-warning")
+                  current.available
+                    ? "text-muted text-xs"
+                    : "text-warning text-xs"
                 }
-              />
-              {current.available ? "可用" : "目录不可用"}
-            </span>
-          </div>
-          <p className="font-mono py-4 break-all whitespace-pre-wrap select-text">
-            {current.path}
-          </p>
-          {!current.available && (
-            <p className="mb-4 text-warning">
-              无法访问此目录。请检查访问权限，或重新定位到新的目录。
-            </p>
-          )}
-          <div className="flex gap-2 flex-wrap">
-            <button
-              className="button"
-              disabled={busy}
-              onClick={() => choose(current)}
-            >
-              <FolderOpen size={15} />
-              重新定位
-            </button>
-            <RemoveReference
-              key={current.id}
-              item={current}
-              disabled={busy}
-              onRemove={(runIds) => remove(current, runIds)}
-            />
-          </div>
-        </section>
-        <section
-          data-config="shell"
-          className="rounded-lg -mx-4 px-4 py-4 mt-3 scroll-mt-8"
-        >
-          <div className="flex items-center gap-2 pb-3 border-b">
-            <Terminal size={15} className="text-muted" />
-            <h2 className="font-medium">
-              <label htmlFor="shell">Shell 路径</label>
-            </h2>
-            <span role="status" className="ml-auto text-xs text-muted">
-              {config.saving
-                ? "正在保存…"
-                : config.error
-                  ? ""
-                  : !config.ready
-                    ? "正在加载…"
-                    : config.dirty
-                      ? "待保存"
-                      : "已保存"}
-            </span>
-          </div>
-          <p className="text-muted mt-4 mb-2" id="shell-hint">
-            填写可执行文件的绝对路径。留空时使用应用默认 Shell。
-          </p>
-          <input
-            id="shell"
-            type="text"
-            autoCapitalize="off"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="例如 /bin/zsh"
-            className="w-full font-mono bg-panel border rounded-md px-3 py-2 focus:outline-accent aria-invalid:border-danger"
-            disabled={!config.ready || busy}
-            aria-invalid={!!config.error}
-            aria-describedby="shell-hint shell-error"
-            value={config.draft}
-            onChange={(e) => config.edit(e.target.value)}
-            onBlur={config.flush}
-          />
-          {config.error && (
-            <div
-              role="alert"
-              id="shell-error"
-              className="text-danger flex items-center gap-2 mt-2"
-            >
-              <span className="break-all select-text">{config.error}</span>
-              {!config.ready ? (
-                <button className="button shrink-0" onClick={config.load}>
-                  重试加载
-                </button>
-              ) : (
-                (!config.draft || config.draft.startsWith("/")) && (
-                  <button className="button shrink-0" onClick={config.flush}>
-                    重试保存
-                  </button>
-                )
-              )}
+              >
+                <span
+                  className={
+                    "inline-block size-1.5 rounded-full mr-2 align-middle " +
+                    (current.available ? "bg-success" : "bg-warning")
+                  }
+                />
+                {current.available ? "可用" : "目录不可用"}
+              </span>
             </div>
+            <p className="font-mono py-2 text-muted break-all whitespace-pre-wrap select-text">
+              {current.path}
+            </p>
+            {!current.available && (
+              <p className="mb-4 text-warning">
+                无法访问此目录。请检查访问权限，或重新定位到新的目录。
+              </p>
+            )}
+            <div className="flex gap-2 flex-wrap">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => choose(current)}
+              >
+                <FolderOpen size={15} />
+                重新定位
+              </Button>
+              <RemoveReference
+                key={current.id}
+                item={current}
+                disabled={busy}
+                onRemove={(runIds) => remove(current, runIds)}
+              />
+            </div>
+          </section>
+          <section
+            data-config="shell"
+            className="rounded-lg -mx-4 px-4 pb-5 scroll-mt-8"
+          >
+            <div className="flex items-center gap-2 border-t pt-4">
+              <Terminal size={15} className="text-muted" />
+              <h2 className="mr-auto font-medium">Shell 路径</h2>
+              <ConfigDialog
+                title="编辑 Shell 路径"
+                disabled={!config.ready || busy}
+                {...config}
+              >
+                <div className="space-y-2">
+                  <p>Shell 路径</p>
+                  <PathField
+                    label="Shell 路径"
+                    value={config.draft}
+                    onChange={config.edit}
+                    placeholder="例如 /bin/zsh"
+                  />
+                  <p className="text-muted text-xs">
+                    填写可执行文件的绝对路径。留空时使用应用默认 Shell。
+                  </p>
+                </div>
+              </ConfigDialog>
+            </div>
+            {config.ready ? (
+              <p className="text-muted font-mono break-all select-text mt-1">
+                {config.saved?.shell || "继承应用默认 Shell"}
+              </p>
+            ) : config.error ? (
+              <div role="alert" className="text-danger break-all">
+                {config.error}{" "}
+                <Button variant="outline" size="sm" onClick={config.load}>
+                  重试加载
+                </Button>
+              </div>
+            ) : (
+              <p className="text-muted">正在加载…</p>
+            )}
+          </section>
+          {book && (
+            <ServiceSettings
+              book={book}
+              disabled={busy}
+              open={openService}
+              locate={locate}
+            />
           )}
-          <AppShell shell={appShell} disabled={busy} />
-        </section>
-        {book && (
-          <ServiceSettings
-            book={book}
-            disabled={busy}
-            open={openService}
-            locate={locate}
-          />
-        )}
-      </div>
-    </Tabs.Content>
+        </div>
+      </TabsContent>
+    </ExitError>
   );
 }

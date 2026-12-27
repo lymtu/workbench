@@ -1,0 +1,6 @@
+.window-bar {
+  --wails-draggable: drag;
+}
+.window-bar :is(button, [role="tablist"]) {
+  --wails-draggable: no-drag;
+}

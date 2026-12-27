@@ -30,6 +30,10 @@ export function AppShell(): $CancellablePromise<$models.Config> {
     return $Call.ByID(412143254);
 }
 
+export function ChooseFile(): $CancellablePromise<string> {
+    return $Call.ByID(2326036558);
+}
+
 export function ChooseServiceDirectory(): $CancellablePromise<string> {
     return $Call.ByID(14160202);
 }

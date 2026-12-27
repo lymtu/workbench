@@ -1,9 +1,12 @@
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { ScrollText } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { WorkspaceService as api } from "../../../bindings/workbench/internal/desktop";
 import type { LogLimits } from "../../../bindings/workbench/internal/store";
 import { Events } from "../../runtime";
 import type { Editors } from "./useExitFlush";
-import { useAutoSave } from "./useConfig";
+import { useManualSave } from "./useConfig";
 
 type Fields = Pick<LogLimits, "days" | "maxMB">;
 function check({ days, maxMB }: Fields) {
@@ -25,10 +28,8 @@ function validate(limits: LogLimits) {
 }
 
 export function useLogLimits(editors: Editors) {
-  const limits = useAutoSave<LogLimits, Fields>({
+  const limits = useManualSave<LogLimits, Fields>({
     visible: true,
-    // 调低限制会删除旧日志，不在输入中途提交。
-    debounce: false,
     initial: { days: 0, maxMB: 0 },
     read: async () => validate(await api.LogLimits()),
     write: async ({ version }, fields) =>
@@ -39,12 +40,15 @@ export function useLogLimits(editors: Editors) {
     check,
   });
   useLayoutEffect(() => {
-    editors.set("logs", { name: "应用日志保留设置", flush: limits.flush });
+    editors.set("logs", {
+      name: "应用日志保留设置",
+      flush: limits.flush,
+    });
     return () => {
       editors.delete("logs");
     };
   }, [editors, limits.flush]);
-  return limits;
+  return { ...limits, invalid: limits.ready && !!check(limits.draft) };
 }
 
 export function LogFields({
@@ -54,38 +58,28 @@ export function LogFields({
   limits: ReturnType<typeof useLogLimits>;
   disabled: boolean;
 }) {
-  // 对话框按 Esc 关闭或切换工作区时，输入框可能在失焦前卸载。
-  const pending = useRef<typeof limits.flush | null>(null);
-  useLayoutEffect(
-    () => () => {
-      void pending.current?.();
-    },
-    [],
-  );
   return (
-    <fieldset className="mt-4 border-t pt-3" disabled={disabled}>
-      <h3>服务日志保留限制</h3>
+    <fieldset className="mt-7 border-t pt-6" disabled={disabled}>
+      <h2 className="flex items-center gap-2 font-semibold mb-2">
+        <ScrollText size={16} />
+        服务日志保留限制
+      </h2>
       <p className="text-xs text-muted my-2">
-        适用于所有工作区。离开输入框时自动保存。缩短保留期或调低容量上限会立即清理旧日志，无法恢复。
+        适用于所有工作区。缩短保留期或调低容量上限会立即清理旧日志，无法恢复。
       </p>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-3 mt-4">
         {(["days", "maxMB"] as const).map((key) => (
           <label key={key}>
             {key === "days" ? "保留天数" : "单服务容量（MB）"}
-            <input
+            <Input
               type="number"
               min={1}
               max={key === "days" ? 3650 : 10240}
-              className="field mt-1"
+              className="mt-1.5"
               disabled={!limits.ready}
               value={limits.draft[key] || ""}
               onChange={(e) => {
-                pending.current = limits.flush;
                 limits.edit({ ...limits.draft, [key]: Number(e.target.value) });
-              }}
-              onBlur={() => {
-                pending.current = null;
-                void limits.flush();
               }}
             />
           </label>
@@ -94,25 +88,16 @@ export function LogFields({
       {limits.error ? (
         <div role="alert" className="text-danger break-all mt-2">
           {limits.error}{" "}
-          {(!limits.ready || !check(limits.draft)) && (
-            <button
-              className="button"
-              onClick={limits.ready ? limits.flush : limits.load}
-            >
+          {!limits.ready && (
+            <Button variant="outline" onClick={limits.load}>
               重试日志设置
-            </button>
+            </Button>
           )}
         </div>
       ) : (
-        <p className="text-muted text-xs mt-2">
-          {!limits.ready
-            ? "正在读取日志设置…"
-            : limits.saving
-              ? "正在保存日志设置…"
-              : limits.dirty
-                ? "日志设置待保存"
-                : "日志设置已保存"}
-        </p>
+        !limits.ready && (
+          <p className="text-muted text-xs mt-2">正在读取日志设置…</p>
+        )
       )}
     </fieldset>
   );
@@ -162,13 +147,9 @@ export function LogWarning({ disabled }: { disabled: boolean }) {
   return message ? (
     <div role="alert" className="text-warning border-b px-5 py-2 break-all">
       {message}{" "}
-      <button
-        className="button"
-        disabled={disabled || retrying}
-        onClick={retry}
-      >
+      <Button variant="outline" disabled={disabled || retrying} onClick={retry}>
         重试日志清理
-      </button>
+      </Button>
     </div>
   ) : null;
 }

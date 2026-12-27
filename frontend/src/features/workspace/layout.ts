@@ -75,7 +75,20 @@ export function validateLayout(layout: Layout): State {
   ) {
     throw new Error("工作区布局无效");
   }
-  return { ...layout, views: layout.views };
+  // 旧布局会为每个固定的配置项保存独立标签，优先保留当前阅读位置。
+  const views = layout.views.map((view) => {
+    const configs = view.tabs.filter(isConfig);
+    if (configs.length < 2) return view;
+    const keep =
+      configs.find((tab) => tab.target === view.active) ?? configs[0];
+    return {
+      ...view,
+      tabs: view.tabs
+        .filter((tab) => !isConfig(tab) || tab === keep)
+        .map((tab) => (tab === keep ? { ...tab, pinned: true } : tab)),
+    };
+  });
+  return { ...layout, views };
 }
 
 type Action =
@@ -87,7 +100,7 @@ type Action =
   | { type: "open"; id: string; target: Target; pin?: boolean }
   | { type: "vcs"; id: string; target: "vcs" }
   | { type: "terminal"; id: string; target: TerminalTarget | ServiceTarget }
-  | { type: "activate" | "close"; id: string; target: string }
+  | { type: "missing" | "activate" | "close"; id: string; target: string }
   | { type: "scroll"; id: string; target: string; top: number };
 
 export function viewFor(layout: State, id: string): WorkspaceViewState {
@@ -133,17 +146,13 @@ function reduce(layout: State, action: Action): State {
     case "open": {
       selected = id;
       active = action.target;
-      const index = tabs.findIndex((t) => t.target === active);
-      if (index !== -1) {
-        if (action.pin) tabs[index] = { ...tabs[index], pinned: true };
-      } else {
-        const preview = tabs.findIndex((t) => !t.pinned);
-        tabs[preview === -1 ? tabs.length : preview] = {
-          target: action.target,
-          pinned: !!action.pin,
-          scrollTop: 0,
-        };
-      }
+      const index = tabs.findIndex(isConfig);
+      const previous = tabs[index];
+      tabs[index === -1 ? tabs.length : index] = {
+        target: action.target,
+        pinned: !!action.pin || !!previous?.pinned,
+        scrollTop: previous?.target === action.target ? previous.scrollTop : 0,
+      };
       break;
     }
     case "vcs":
@@ -157,9 +166,15 @@ function reduce(layout: State, action: Action): State {
       if (!tabs.some((t) => t.target === action.target)) return layout;
       active = action.target;
       break;
+    case "missing":
     case "close": {
       const index = tabs.findIndex((t) => t.target === action.target);
       if (index === -1) return layout;
+      if (action.type === "missing" && isConfig(tabs[index])) {
+        tabs[index] = { ...tabs[index], target: "workspace", scrollTop: 0 };
+        if (active === action.target) active = "workspace";
+        break;
+      }
       tabs.splice(index, 1);
       if (active === action.target)
         active = tabs[index]?.target ?? tabs[index - 1]?.target ?? "";

@@ -48,7 +48,7 @@ export function useExitFlush(
           if (active !== data) return;
         } while (tail !== layoutWrites.current);
         const error = failed.length
-          ? "请检查工作区配置 · " +
+          ? "请先保存或取消修改 · " +
             failed.map((editor) => editor.name).join("、")
           : !layoutSaved
             ? "布局未保存"

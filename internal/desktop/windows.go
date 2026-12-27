@@ -29,6 +29,7 @@ func NewWindows(app *application.App) *Windows {
 			Name:  "main",
 			Title: "Workbench",
 			URL:   "/",
+			Mac:   application.MacWindow{TitleBar: application.MacTitleBarHidden},
 		}),
 		Panel: app.Window.NewWithOptions(application.WebviewWindowOptions{
 			Name:            "tray",

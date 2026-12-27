@@ -27,10 +27,6 @@ export class ServiceRuntime<T extends ServiceSummary = ServiceSummary> {
   dispose() {
     this.disposed = true;
   }
-  // 简览只读已保存的配置。主窗口在操作前还需同步本地草稿。
-  protected prepareStart?(): Promise<void>;
-  protected prepareGroupStop?(id: string): Promise<void>;
-
   async refresh() {
     if (this.reading) {
       this.queued = true;
@@ -67,8 +63,6 @@ export class ServiceRuntime<T extends ServiceSummary = ServiceSummary> {
     this.groupErrors.delete(id);
     this.notify();
     try {
-      if (action === "StartGroup") await this.prepareStart?.();
-      else await this.prepareGroupStop?.(id);
       if (this.disposed) return;
       const group = this.saved?.groups.find((g) => g.id === id);
       if (!group?.serviceIds.length)
@@ -104,7 +98,6 @@ export class ServiceRuntime<T extends ServiceSummary = ServiceSummary> {
     this.notify();
     try {
       if (action !== "StopService") {
-        await this.prepareStart?.();
         if (!this.saved?.services.some((s) => s.id === id))
           throw new Error("请检查并保存配置后再启动");
       }

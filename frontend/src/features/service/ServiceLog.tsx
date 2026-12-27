@@ -1,13 +1,42 @@
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { ScrollText } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { WorkspaceService } from "../../../bindings/workbench/internal/desktop";
 
 export function ServiceLog({
   workspace,
   id,
+  disabled,
 }: {
   workspace: string;
   id: string;
+  disabled: boolean;
 }) {
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button variant="ghost" size="sm" disabled={disabled}>
+          <ScrollText />
+          查看历史日志
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-3xl flex flex-col overflow-hidden">
+        <DialogTitle>历史日志</DialogTitle>
+        <DialogDescription>最近保存的输出（最多 256 KiB）</DialogDescription>
+        <LogOutput workspace={workspace} id={id} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function LogOutput({ workspace, id }: { workspace: string; id: string }) {
   const [text, setText] = useState<string>();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -31,24 +60,21 @@ export function ServiceLog({
     }
   }
 
+  useLayoutEffect(() => {
+    void read();
+  }, [workspace, id]);
+
   return (
-    <div className="space-y-2">
-      <div className="flex gap-2 items-center">
-        <button className="button" disabled={loading} onClick={read}>
-          {loading
-            ? "正在读取…"
-            : error
-              ? "重试读取日志"
-              : text === undefined
-                ? "查看历史日志"
-                : "刷新日志"}
-        </button>
-        {text !== undefined && (
-          <button className="button" onClick={() => setText(undefined)}>
-            收起日志
-          </button>
-        )}
-      </div>
+    <>
+      <Button
+        variant="outline"
+        size="sm"
+        className="self-start"
+        disabled={loading}
+        onClick={read}
+      >
+        {loading ? "正在读取…" : error ? "重试读取日志" : "刷新日志"}
+      </Button>
       {error && (
         <p role="alert" className="text-danger break-all">
           {error}
@@ -57,12 +83,11 @@ export function ServiceLog({
       {text !== undefined &&
         (text ? (
           <>
-            <p className="text-muted text-xs">最近保存的输出（最多 256 KiB）</p>
             <pre
               ref={output}
               tabIndex={0}
               aria-label="历史日志"
-              className="select-text whitespace-pre-wrap break-all bg-panel border rounded-md p-3 max-h-72 overflow-auto font-mono text-xs"
+              className="select-text whitespace-pre-wrap break-all bg-panel border rounded-md p-3 h-[55vh] min-h-0 overflow-auto font-mono text-xs"
             >
               {text}
             </pre>
@@ -70,6 +95,6 @@ export function ServiceLog({
         ) : (
           <p className="text-muted">暂无已保存的日志</p>
         ))}
-    </div>
+    </>
   );
 }

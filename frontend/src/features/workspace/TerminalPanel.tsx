@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import * as Tabs from "@radix-ui/react-tabs";
+import { TabsContent } from "@/components/ui/tabs";
+import { Button } from "@/components/ui/button";
 import { WorkspaceService } from "../../../bindings/workbench/internal/desktop";
 import { validateSession } from "../terminal/session";
 import { terminalKey, type TerminalState } from "./useTerminals";
@@ -17,7 +18,7 @@ export function TerminalPanel({
   active,
   disabled,
   state,
-  prepare,
+
   update,
 }: {
   id: string;
@@ -25,7 +26,7 @@ export function TerminalPanel({
   active: boolean;
   disabled: boolean;
   state?: TerminalState;
-  prepare: (id: string, action: () => void) => void;
+
   update: (key: string, state?: TerminalState) => void;
 }) {
   const [attempt, retry] = useState(0);
@@ -49,7 +50,7 @@ export function TerminalPanel({
     };
   }, [id, target, update, attempt]);
   return (
-    <Tabs.Content
+    <TabsContent
       forceMount
       value={active ? target : terminalKey(id, target)}
       hidden={!active}
@@ -62,15 +63,15 @@ export function TerminalPanel({
           <p role="alert" className="text-danger mb-4 break-all">
             启动终端失败 · {state.error}
           </p>
-          <button
-            className="button"
+          <Button
+            variant="outline"
             disabled={disabled}
             onClick={() => {
-              prepare(id, () => retry((n) => n + 1));
+              retry((n) => n + 1);
             }}
           >
             重试启动
-          </button>
+          </Button>
         </div>
       ) : (
         (active || shown) && (
@@ -81,6 +82,6 @@ export function TerminalPanel({
           </Suspense>
         )
       )}
-    </Tabs.Content>
+    </TabsContent>
   );
 }

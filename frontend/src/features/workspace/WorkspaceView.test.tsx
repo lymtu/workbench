@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import type {
@@ -33,6 +34,7 @@ const service = vi.hoisted(() => ({
   Services: vi.fn<(id: string) => Promise<Services>>(),
   SaveServices: vi.fn<(id: string, c: Services) => Promise<Services>>(),
   ServiceStates: vi.fn<(id: string) => Promise<Snapshot>>(),
+  ChooseFile: vi.fn<() => Promise<string>>(),
   ChooseServiceDirectory: vi.fn<() => Promise<string>>(),
   StartGroup: vi.fn<() => Promise<MemberResult[]>>(),
   StopGroup: vi.fn<() => Promise<MemberResult[]>>(),
@@ -216,99 +218,89 @@ function edit(value: string) {
   return input;
 }
 
-it("箭头不切换工作区，单击替换预览，固定后标签独立并共享草稿", async () => {
+it("箭头不切换工作区，工作区和服务共用一个可固定的配置标签，侧树不展示 Shell", async () => {
   service.List.mockResolvedValue([a, b]);
+  service.Services.mockResolvedValue(groupConfig);
   render(<WorkspaceView />);
-  await screen.findByText("已保存");
+  await screen.findByText("继承应用默认 Shell");
   click("展开 beta");
   screen.getByText(a.path);
   expect(service.Config.mock.calls).toEqual([[a.id]]);
   click("收起 beta");
   click("展开 alpha");
-  click("Shell 路径");
-  expect(screen.getAllByRole("tab")).toHaveLength(1);
-  screen.getByRole("tab", { name: "Shell 路径", selected: true });
-  fireEvent.doubleClick(screen.getByRole("button", { name: "Shell 路径" }));
-  edit("relative");
+  expect(screen.queryByRole("button", { name: "Shell 路径" })).toBeNull();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByLabelText("应用默认 Shell")).toBeNull();
+  click("服务组 本地开发");
+  fireEvent.doubleClick(screen.getByRole("button", { name: "pnpm dev" }));
   click(a.name);
-  expect(screen.getAllByRole("tab")).toHaveLength(2);
-  expect(screen.getByDisplayValue("relative")).toBeTruthy();
-  click("Shell 路径");
-  expect(screen.getAllByRole("tab")).toHaveLength(2);
-  click("收起 alpha");
-  screen.getByRole("tab", { name: /Shell 路径/, selected: true });
-  click("关闭 Shell 路径");
-  screen.getByRole("tab", { name: "工作区配置", selected: true });
+  await act(async () => click("收起 alpha"));
+  expect(screen.getAllByRole("tab")).toHaveLength(1);
+  screen.getByRole("tab", { name: "工作区配置已固定", selected: true });
+  expect(
+    service.SaveLayout.mock.calls.at(-1)?.[0].views?.find((v) => v.id === a.id)
+      ?.tabs,
+  ).toEqual([{ target: "workspace", pinned: true, scrollTop: 0 }]);
   click("关闭 工作区配置");
   click("打开工作区配置");
-  screen.getByDisplayValue("relative");
-  expect(service.SaveConfig).not.toHaveBeenCalled();
+  screen.getByRole("tab", { name: "工作区配置", selected: true });
 });
 
-it("连续修改只保存末值，失焦即时保存，旧响应不覆盖新输入或其他工作区", async () => {
-  service.List.mockResolvedValue([a, b]);
-  let finish: (c: Config) => void = () => {};
-  service.SaveConfig.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
+it("Shell 弹窗失焦、暂停和取消不写入，选择器取消保留原路径，保存后可清空覆盖", async () => {
+  service.List.mockResolvedValue([a]);
+  service.ChooseFile.mockResolvedValueOnce("").mockResolvedValueOnce(
+    "/bin/zsh",
   );
   render(<WorkspaceView />);
-  await screen.findByText("已保存");
+  await screen.findByText("继承应用默认 Shell");
+  click("编辑 Shell 路径");
+  screen.getByRole("dialog", { name: "编辑 Shell 路径" });
   vi.useFakeTimers();
   try {
-    edit("/bin/z");
-    edit("/bin/zsh");
-    expect(service.SaveConfig).not.toHaveBeenCalled();
-    await act(async () => vi.advanceTimersByTimeAsync(400));
-    expect(service.SaveConfig.mock.calls).toEqual([
-      [a.id, { version: 0, shell: "/bin/zsh" }],
-    ]);
     fireEvent.blur(edit("/bin/sh"));
-    expect(service.SaveConfig).toHaveBeenCalledTimes(1);
-    await act(async () => click(b.name));
-    await act(async () => finish({ version: 1, shell: "/bin/zsh" }));
-    expect(service.SaveConfig).toHaveBeenLastCalledWith(a.id, {
-      version: 1,
-      shell: "/bin/sh",
-    });
-    expect(
-      screen.getByRole("textbox", { name: "Shell 路径" }).getAttribute("value"),
-    ).toBe("");
-    click(a.name);
-    screen.getByDisplayValue("/bin/sh");
-    fireEvent.blur(edit(""));
-    expect(service.SaveConfig).toHaveBeenLastCalledWith(a.id, {
-      version: 2,
-      shell: "",
-    });
-    await act(async () => {});
+    await act(async () => vi.advanceTimersByTimeAsync(600));
   } finally {
     vi.useRealTimers();
   }
+  await act(async () => click("选择Shell 路径"));
+  screen.getByDisplayValue("/bin/sh");
+  click("取消");
+  expect(service.SaveConfig).not.toHaveBeenCalled();
+  click("编辑 Shell 路径");
+  expect(screen.queryByDisplayValue("/bin/sh")).toBeNull();
+  await act(async () => click("选择Shell 路径"));
+  screen.getByDisplayValue("/bin/zsh");
+  expect(service.SaveConfig).not.toHaveBeenCalled();
+  await act(async () => click("保存"));
+  screen.getByText("/bin/zsh");
+  click("编辑 Shell 路径");
+  edit("");
+  await act(async () => click("保存"));
+  expect(service.SaveConfig.mock.calls).toEqual([
+    [a.id, { version: 0, shell: "/bin/zsh" }],
+    [a.id, { version: 1, shell: "" }],
+  ]);
+  screen.getByText("继承应用默认 Shell");
 });
 
-it("写入失败后保留草稿和版本，可切回重试", async () => {
-  service.List.mockResolvedValue([a, b]);
+it("写入失败后保留草稿和版本，可在弹窗中重试", async () => {
+  service.List.mockResolvedValue([a]);
   service.SaveConfig.mockRejectedValueOnce(new Error("不可执行"));
   render(<WorkspaceView />);
-  await screen.findByText("已保存");
-  fireEvent.blur(edit("/tmp/demo"));
-  await screen.findByRole("alert");
-  click(b.name);
-  await screen.findByText("已保存");
-  expect(screen.queryByRole("alert")).toBeNull();
-  click(a.name);
+  await screen.findByText("继承应用默认 Shell");
+  click("编辑 Shell 路径");
+  edit("/tmp/demo");
+  click("保存");
+  await screen.findByText(/不可执行/);
   screen.getByDisplayValue("/tmp/demo");
-  click("重试保存");
-  await screen.findByText("已保存");
+  await act(async () => click("保存"));
+  screen.getByText("/tmp/demo");
   expect(service.SaveConfig.mock.calls).toEqual(
     Array(2).fill([a.id, { version: 0, shell: "/tmp/demo" }]),
   );
 });
 
-it("启动恢复侧栏显隐、宽度、展开、当前标签和每标签滚动位置，刷新不覆盖新布局", async () => {
+it("合并旧配置标签时保留活动位置和固定状态，恢复侧栏显隐、宽度和展开状态", async () => {
   service.List.mockResolvedValue([a, b]);
   service.Layout.mockResolvedValue({
     sidebarOpen: false,
@@ -327,20 +319,19 @@ it("启动恢复侧栏显隐、宽度、展开、当前标签和每标签滚动�
     ],
   });
   render(<WorkspaceView />);
-  await screen.findByText("已保存");
+  await screen.findByText("继承应用默认 Shell");
   screen.getByText(b.path);
   expect(screen.queryByRole("button", { name: b.name })).toBeNull();
   expect(screen.getByRole("tabpanel").scrollTop).toBe(42);
   expect(service.SaveLayout).not.toHaveBeenCalled();
-  click("工作区");
+  click("展开侧边栏");
   screen.getByRole("button", { name: "收起 beta" });
   fireEvent.scroll(screen.getByRole("tabpanel"), {
     target: { scrollTop: 71.2 },
   });
-  fireEvent.mouseDown(screen.getByRole("tab", { name: /工作区配置/ }), {
-    button: 0,
-  });
-  expect(screen.getByRole("tabpanel").scrollTop).toBe(123);
+  expect(screen.getAllByRole("tab")).toHaveLength(1);
+  screen.getByRole("tab", { name: "工作区配置已固定", selected: true });
+  expect(Math.round(screen.getByRole("tabpanel").scrollTop)).toBe(71);
   await act(async () => click("刷新工作区"));
   expect(service.Layout).toHaveBeenCalledTimes(1);
   expect(service.SaveLayout).toHaveBeenLastCalledWith({
@@ -351,11 +342,8 @@ it("启动恢复侧栏显隐、宽度、展开、当前标签和每标签滚动�
       {
         id: b.id,
         expanded: true,
-        active: "workspace",
-        tabs: [
-          { target: "workspace", pinned: true, scrollTop: 123 },
-          { target: "shell", pinned: false, scrollTop: 71 },
-        ],
+        active: "shell",
+        tabs: [{ target: "shell", pinned: true, scrollTop: 71 }],
       },
     ],
   });
@@ -365,7 +353,7 @@ it("布局写入失败后可按最新状态重试", async () => {
   service.List.mockResolvedValue([a, b]);
   service.SaveLayout.mockRejectedValueOnce(new Error("只读"));
   render(<WorkspaceView />);
-  await screen.findByText("已保存");
+  await screen.findByText("继承应用默认 Shell");
   click(b.name);
   await screen.findByRole("alert");
   await act(async () => click("重试"));
@@ -387,11 +375,11 @@ it("不同工作区的配置读取乱序完成，迟到的响应留在原工作�
   render(<WorkspaceView />);
   await screen.findByText(a.path);
   click(b.name);
-  await screen.findByDisplayValue("/bin/sh");
+  await screen.findByText("/bin/sh");
   await act(async () => finish({ version: 4, shell: "/bin/zsh" }));
-  screen.getByDisplayValue("/bin/sh");
+  screen.getByText("/bin/sh");
   click(a.name);
-  screen.getByDisplayValue("/bin/zsh");
+  screen.getByText("/bin/zsh");
 });
 
 it("布局保存进行中连续操作只排队最后一个快照", async () => {
@@ -404,9 +392,9 @@ it("布局保存进行中连续操作只排队最后一个快照", async () => {
       }),
   );
   render(<WorkspaceView />);
-  await screen.findByText("已保存");
+  await screen.findByText("继承应用默认 Shell");
   await act(async () => click("展开 alpha"));
-  await act(async () => click("Shell 路径"));
+  await act(async () => click(a.name));
   await act(async () => click(b.name));
   expect(service.SaveLayout).toHaveBeenCalledTimes(1);
   await act(async () => finish());
@@ -415,14 +403,18 @@ it("布局保存进行中连续操作只排队最后一个快照", async () => {
     expect.objectContaining({
       selected: b.id,
       views: [
-        expect.objectContaining({ id: a.id, expanded: true, active: "shell" }),
+        expect.objectContaining({
+          id: a.id,
+          expanded: true,
+          active: "workspace",
+        }),
         expect.objectContaining({ id: b.id, active: "workspace" }),
       ],
     }),
   );
 });
 
-it("移除后恢复剩余工作区的滚动位置，再次点击 Shell 仍定位区块", async () => {
+it("移除后恢复剩余工作区的滚动位置，再次点击工作区仍定位区块", async () => {
   service.List.mockResolvedValue([a, b]);
   service.Remove.mockResolvedValue(undefined);
   const scroll = vi.fn();
@@ -432,7 +424,7 @@ it("移除后恢复剩余工作区的滚动位置，再次点击 Shell 仍定位
   });
   try {
     render(<WorkspaceView />);
-    await screen.findByText("已保存");
+    await screen.findByText("继承应用默认 Shell");
     click(a.name);
     fireEvent.scroll(screen.getByRole("tabpanel"), {
       target: { scrollTop: 42 },
@@ -444,51 +436,57 @@ it("移除后恢复剩余工作区的滚动位置，再次点击 Shell 仍定位
     expect(screen.getByRole("tabpanel").scrollTop).toBe(42);
     click("展开 alpha");
     scroll.mockClear();
-    click("Shell 路径");
+    click(a.name);
     expect(scroll.mock.contexts).toContain(
-      document.querySelector('[data-config="shell"]'),
+      document.querySelector('[data-config="workspace"]'),
     );
   } finally {
     Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
   }
 });
 
-it("输入后立即退出先写入草稿，再应答桌面", async () => {
-  service.List.mockResolvedValue([a]);
+it("隐藏和菜单切换请求保留 Shell 弹窗草稿，退出不写入并提示先保存或取消", async () => {
+  service.List.mockResolvedValue([a, b]);
   render(<WorkspaceView />);
-  await screen.findByText("已保存");
+  await screen.findByText("继承应用默认 Shell");
+  click("编辑 Shell 路径");
   edit("/bin/sh");
+  await act(async () => handlers.get("desktop:hide")?.({ data: null }));
+  await act(async () => handlers.get("desktop:open")?.({ data: b.id }));
+  await act(async () => handlers.get("desktop:settings")?.({ data: null }));
+  screen.getByDisplayValue("/bin/sh");
+  click("取消");
+  screen.getByText(a.path);
+  click("编辑 Shell 路径");
+  edit("relative");
   await act(async () => exit());
-  expect(service.SaveConfig).toHaveBeenCalledWith(a.id, {
-    version: 0,
-    shell: "/bin/sh",
-  });
-  expect(service.FinishFlush).toHaveBeenCalledWith("1", true);
+  expect(service.SaveConfig).not.toHaveBeenCalled();
+  within(screen.getByRole("dialog")).getByText(/请先保存或取消修改/);
+  expect(service.FinishFlush).toHaveBeenCalledWith("1", false);
 });
 
-it("退出等待在途写入并提交最后一次编辑，保存失败保留草稿且可重试", async () => {
+it("退出等待已确认的写入，失败取消退出，保留草稿供显式重试", async () => {
   service.List.mockResolvedValue([a]);
-  let finish: (c: Config) => void = () => {};
+  let fail = () => {};
   service.SaveConfig.mockImplementationOnce(
     () =>
-      new Promise((resolve) => {
-        finish = resolve;
+      new Promise((_, reject) => {
+        fail = () => reject(new Error("磁盘只读"));
       }),
-  ).mockRejectedValueOnce(new Error("磁盘只读"));
+  );
   render(<WorkspaceView />);
-  await screen.findByText("已保存");
-  fireEvent.blur(edit("/bin/sh"));
-  edit("/bin/zsh");
+  await screen.findByText("继承应用默认 Shell");
+  click("编辑 Shell 路径");
+  edit("/bin/sh");
+  click("保存");
   await act(async () => exit());
   expect(service.FinishFlush).not.toHaveBeenCalled();
-  await act(async () => finish({ version: 1, shell: "/bin/sh" }));
-  expect(service.SaveConfig).toHaveBeenLastCalledWith(a.id, {
-    version: 1,
-    shell: "/bin/zsh",
-  });
+  await act(async () => fail());
   expect(service.FinishFlush).toHaveBeenCalledWith("1", false);
-  screen.getByDisplayValue("/bin/zsh");
-  screen.getByText(/退出已取消/);
+  screen.getByDisplayValue("/bin/sh");
+  within(screen.getByRole("dialog")).getByText(/退出已取消/);
+  await act(async () => click("保存"));
+  expect(service.SaveConfig).toHaveBeenCalledTimes(2);
   await act(async () => exit("2"));
   expect(service.FinishFlush).toHaveBeenLastCalledWith("2", true);
 });
@@ -503,11 +501,13 @@ it("保存超时取消退出，迟到的结果不能确认原请求", async () =
       }),
   );
   render(<WorkspaceView />);
-  await screen.findByText("已保存");
+  await screen.findByText("继承应用默认 Shell");
+  click("编辑 Shell 路径");
   edit("/bin/sh");
+  click("保存");
   await act(async () => exit());
   act(() => handlers.get("workspace:flush-timeout")?.({ data: "1" }));
-  screen.getByText(/保存超时/);
+  within(screen.getByRole("dialog")).getByText(/保存超时/);
   expect(
     screen.getByRole("textbox", { name: "Shell 路径" }).closest("[inert]"),
   ).toBeNull();
@@ -546,7 +546,7 @@ it("分隔线键盘调整按新比例持久化，隐藏时不覆盖宽度", asyn
     render(<WorkspaceView />);
     const separator = await screen.findByRole("separator");
     fireEvent.keyDown(separator, { key: "ArrowRight", code: "ArrowRight" });
-    await act(async () => click("工作区"));
+    await act(async () => click("收起侧边栏"));
     expect(
       service.SaveLayout.mock.calls.at(-1)?.[0].sidebarWidth,
     ).toBeGreaterThan(260);
@@ -584,7 +584,7 @@ it.each([true, false])(
         }),
     );
     render(<WorkspaceView />);
-    await screen.findByText("已保存");
+    await screen.findByText("继承应用默认 Shell");
     await act(async () => click("展开 alpha"));
     click("添加工作区");
     await act(async () => exit());
@@ -611,7 +611,7 @@ it("退出保存时已打开的移除弹窗不能提交，退出取消后可继�
       }),
   );
   render(<WorkspaceView />);
-  await screen.findByText("已保存");
+  await screen.findByText("继承应用默认 Shell");
   await act(async () => click("展开 alpha"));
   await act(async () => click("移除引用"));
   await act(async () => exit());
@@ -631,20 +631,21 @@ async function newShell() {
   fireEvent.click(await screen.findByRole("menuitem", { name: "终端" }));
 }
 
-it("新建终端先保存配置，保留预览，切换工作区后复用原终端，关闭取消和失败均保留标签", async () => {
+it("新建终端不提交应用草稿，保留预览，切换工作区后复用原终端，关闭取消和失败均保留标签", async () => {
   service.List.mockResolvedValue([a, b]);
   service.OpenTerminal.mockResolvedValue({ runId: "run-a", title: "zsh" });
   service.CloseTerminal.mockResolvedValueOnce(false)
     .mockRejectedValueOnce(new Error("停止失败"))
     .mockResolvedValueOnce(true);
   render(<WorkspaceView />);
-  await screen.findByText("已保存");
-  edit("/bin/zsh");
+  await screen.findByText("继承应用默认 Shell");
+  click("应用设置");
+  fill("应用默认 Shell", "/bin/zsh");
+  click("返回工作区");
   await newShell();
   const terminal = await screen.findByLabelText("run-a");
-  expect(service.SaveConfig.mock.invocationCallOrder[0]).toBeLessThan(
-    service.OpenTerminal.mock.invocationCallOrder[0],
-  );
+  expect(service.SaveAppShell).not.toHaveBeenCalled();
+  expect(service.SaveConfig).not.toHaveBeenCalled();
   const target = service.OpenTerminal.mock.calls[0][1];
   expect(target).toMatch(/^terminal:/);
   expect(service.SaveLayout.mock.calls.at(-1)?.[0].views?.[0]).toEqual({
@@ -657,7 +658,7 @@ it("新建终端先保存配置，保留预览，切换工作区后复用原终�
     ],
   });
   click(b.name);
-  await screen.findByText("已保存");
+  await screen.findByText("继承应用默认 Shell");
   expect(terminal.closest("[hidden]")).toBeTruthy();
   click(a.name);
   fireEvent.mouseDown(screen.getByRole("tab", { name: "zsh" }), { button: 0 });
@@ -720,7 +721,7 @@ it("移除确认列出任务，取消后重新查询，提交最新运行 ID，�
   ]).mockResolvedValueOnce([{ title: "bash", runId: "new" }]);
   service.Remove.mockRejectedValueOnce(new Error("任务已改变"));
   render(<WorkspaceView />);
-  await screen.findByText("已保存");
+  await screen.findByText("继承应用默认 Shell");
   click("移除引用");
   await screen.findByText("zsh");
   click("取消");
@@ -733,20 +734,19 @@ it("移除确认列出任务，取消后重新查询，提交最新运行 ID，�
   screen.getByText(a.path);
 });
 
-it("无效草稿阻止启动，失败可在原标签重试，取消退出后可继续操作", async () => {
+it("无效应用草稿不阻止启动，失败可在原标签重试，取消退出后可继续操作", async () => {
   service.List.mockResolvedValue([a]);
   service.OpenTerminal.mockRejectedValueOnce(
     new Error("Shell 不可用"),
   ).mockResolvedValueOnce({ title: "sh", runId: "retried" });
   service.FinishFlush.mockResolvedValueOnce(false);
   render(<WorkspaceView />);
-  await screen.findByText("已保存");
-  edit("relative");
+  await screen.findByText("继承应用默认 Shell");
+  click("应用设置");
+  fill("应用默认 Shell", "relative");
+  click("返回工作区");
   await newShell();
-  await screen.findByText(/请先保存工作区配置/);
-  expect(service.OpenTerminal).not.toHaveBeenCalled();
-  edit("/bin/sh");
-  await newShell();
+  expect(service.SaveAppShell).not.toHaveBeenCalled();
   await screen.findByText(/Shell 不可用/);
   click("重试启动");
   const terminal = await screen.findByLabelText("retried");
@@ -756,6 +756,9 @@ it("无效草稿阻止启动，失败可在原标签重试，取消退出后可�
   await act(async () => exit());
   expect(terminal.closest("[inert]")).toBeNull();
   expect(service.CloseTerminal).not.toHaveBeenCalled();
+  click("应用设置");
+  click("取消");
+  click("返回工作区");
   fireEvent.click(screen.getByRole("tab", { name: "sh" }));
   expect(document.activeElement).toBe(terminal);
 });
@@ -794,7 +797,7 @@ it("在其他工作区启停服务不改变当前标签，配置可以固定，�
     services: id === b.id ? [definition] : [],
   }));
   render(<WorkspaceView />);
-  await screen.findByText("已保存");
+  await screen.findByText("继承应用默认 Shell");
   click("展开 beta");
   service.ServiceStates.mockResolvedValueOnce({ version: 2, states: [state] });
   await act(async () => click("启动 pnpm dev"));
@@ -802,7 +805,7 @@ it("在其他工作区启停服务不改变当前标签，配置可以固定，�
   screen.getByText(a.path);
   screen.getByRole("tab", { name: "工作区配置", selected: true });
   fireEvent.doubleClick(screen.getByRole("button", { name: "pnpm dev" }));
-  screen.getByRole("tab", { name: /配置 · pnpm dev/, selected: true });
+  screen.getByRole("tab", { name: "工作区配置已固定", selected: true });
   click("查看终端");
   await screen.findByLabelText("process");
   click("关闭 pnpm dev");
@@ -819,14 +822,22 @@ it("在其他工作区启停服务不改变当前标签，配置可以固定，�
   expect(service.StopService).toHaveBeenCalledWith(b.id, serviceID);
   screen.getByText(/退出码 0/);
   screen.getByRole("tab", { name: "pnpm dev", selected: true });
+  expect(screen.queryByRole("button", { name: "重启" })).toBeNull();
   service.ServiceStates.mockResolvedValueOnce({
     version: 4,
+    states: [{ ...state, runId: "second" }],
+  });
+  await act(async () => click("启动"));
+  await screen.findByLabelText("second");
+  expect(screen.queryByLabelText("process")).toBeNull();
+  service.ServiceStates.mockResolvedValueOnce({
+    version: 5,
     states: [{ ...state, runId: "another" }],
   });
   await act(async () => click("重启"));
   expect(service.RestartService).toHaveBeenCalledWith(b.id, serviceID);
   await screen.findByLabelText("another");
-  expect(screen.queryByLabelText("process")).toBeNull();
+  expect(screen.queryByLabelText("second")).toBeNull();
 });
 
 it("恢复服务标签不创建进程，运行状态变更读取快照，焦点刷新忽略旧版本", async () => {
@@ -878,6 +889,7 @@ it("恢复服务标签不创建进程，运行状态变更读取快照，焦点�
     fireEvent.focus(window);
   });
   screen.getByText(/等待重试/);
+  expect(screen.queryByRole("button", { name: "重启" })).toBeNull();
   await act(async () => click("停止"));
   expect(service.StopService).toHaveBeenCalledWith(a.id, serviceID);
 });
@@ -887,7 +899,7 @@ function fill(name: string, value: string) {
   fireEvent.change(element, { target: { value } });
   return element;
 }
-it("仅填命令创建服务，慢写入后的编辑复用新 ID，启动前先提交应用 Shell 和工作目录", async () => {
+it("仅填命令创建服务，保存中禁用编辑，复用新 ID，启动不提交应用草稿", async () => {
   service.List.mockResolvedValue([a]);
   let finish: (value: Services) => void = () => {};
   service.SaveServices.mockImplementationOnce(
@@ -896,43 +908,118 @@ it("仅填命令创建服务，慢写入后的编辑复用新 ID，启动前先�
         finish = resolve;
       }),
   ).mockImplementation(async (_, c) => ({ ...c, version: c.version + 1 }));
-  service.SaveAppShell.mockImplementation(async (c) => ({
-    ...c,
-    version: c.version + 1,
-  }));
-  service.ChooseServiceDirectory.mockResolvedValue("/tmp/tools");
+  service.ChooseServiceDirectory.mockResolvedValueOnce(
+    "/tmp/tools",
+  ).mockResolvedValueOnce("");
   render(<WorkspaceView />);
-  await screen.findByText("已保存");
+  await screen.findByText("继承应用默认 Shell");
   click("添加服务");
-  fireEvent.blur(fill("启动命令 1", "pnpm dev"));
+  screen.getByRole("dialog", { name: "添加服务" });
+  screen.getByRole("button", { name: "高级配置", expanded: false });
+  expect(screen.queryByRole("button", { name: "选择工作目录" })).toBeNull();
+  const command = fill("启动命令", "pnpm dev");
+  fireEvent.blur(command);
+  expect(service.SaveServices).not.toHaveBeenCalled();
+  click("保存");
+  expect(command.matches(":disabled")).toBe(true);
   expect(service.SaveServices).toHaveBeenCalledWith(a.id, {
     version: 0,
     environment,
     groups: [],
     services: [{ ...definition, id: "" }],
   });
-  fill("启动命令 1", "pnpm start");
   await act(async () =>
     finish({ version: 1, environment, groups: [], services: [definition] }),
   );
+  click("编辑服务 pnpm dev");
+  screen.getByRole("dialog", { name: "编辑服务" });
+  fill("启动命令", "pnpm start");
+  click("高级配置");
+  await act(async () => click("选择工作目录"));
+  await act(async () => click("选择工作目录"));
+  service.ChooseFile.mockResolvedValueOnce("/bin/bash").mockResolvedValueOnce(
+    "/tmp/tools/.env",
+  );
+  await act(async () => click("选择服务 Shell"));
+  click("文件");
+  await act(async () => click("选择环境变量文件 1"));
+  click("高级配置");
+  screen.getByRole("button", { name: "高级配置", expanded: false });
+  click("高级配置");
+  screen.getByRole("button", { name: "高级配置", expanded: true });
+  screen.getByDisplayValue("/tmp/tools");
+  screen.getByDisplayValue("/bin/bash");
+  screen.getByDisplayValue("/tmp/tools/.env");
+  expect(service.SaveServices).toHaveBeenCalledTimes(1);
+  await act(async () => click("保存"));
   expect(service.SaveServices).toHaveBeenLastCalledWith(a.id, {
     version: 1,
     environment,
     groups: [],
-    services: [{ ...definition, command: "pnpm start" }],
+    services: [
+      {
+        ...definition,
+        command: "pnpm start",
+        dir: "/tmp/tools",
+        shell: "/bin/bash",
+        environment: { files: ["/tmp/tools/.env"], variables: [] },
+      },
+    ],
   });
+  click("应用设置");
   fill("应用默认 Shell", "/bin/zsh");
-  fireEvent.click(screen.getByText("高级配置"));
-  await act(async () => click("选择工作目录"));
+  click("返回工作区");
   await act(async () => click("启动"));
-  expect(service.SaveAppShell).toHaveBeenCalledWith({
-    version: 0,
-    shell: "/bin/zsh",
-  });
-  expect(service.SaveServices.mock.calls.at(-1)?.[1].services?.[0].dir).toBe(
-    "/tmp/tools",
-  );
+  expect(service.SaveAppShell).not.toHaveBeenCalled();
+  expect(service.SaveServices).toHaveBeenCalledTimes(2);
   expect(service.StartService).toHaveBeenCalledWith(a.id, serviceID);
+});
+
+it("编辑运行中的服务只在保存后生效，不触发重启，取消和停止不提交其他草稿", async () => {
+  service.List.mockResolvedValue([a]);
+  service.Services.mockResolvedValue({
+    ...groupConfig,
+    groups: [],
+    services: [definition],
+  });
+  service.ServiceStates.mockResolvedValue({ version: 1, states: [state] });
+  service.SaveServices.mockImplementation(async (_, c) => ({
+    ...c,
+    version: c.version + 1,
+  }));
+  render(<WorkspaceView />);
+  await screen.findByText("继承应用默认 Shell");
+  screen.getByText(/下次启动生效/);
+  click("编辑服务 pnpm dev");
+  fill("启动命令", "pnpm start");
+  click("高级配置");
+  service.ChooseFile.mockResolvedValueOnce("/bin/bash").mockResolvedValueOnce(
+    "",
+  );
+  await act(async () => click("选择服务 Shell"));
+  await act(async () => click("选择服务 Shell"));
+  screen.getByDisplayValue("/bin/bash");
+  await act(async () => click("保存"));
+  expect(service.SaveServices).toHaveBeenCalledWith(a.id, {
+    version: 0,
+    groups: [],
+    environment,
+    services: [{ ...definition, command: "pnpm start", shell: "/bin/bash" }],
+  });
+  expect(service.RestartService).not.toHaveBeenCalled();
+  expect(service.StopService).not.toHaveBeenCalled();
+  expect(service.StartService).not.toHaveBeenCalled();
+  click("编辑服务 pnpm start");
+  fill("启动命令", "pnpm build");
+  click("取消");
+  click("应用设置");
+  fill("应用默认 Shell", "/bin/sh");
+  click("返回工作区");
+  await act(async () => click("停止"));
+  expect(service.StopService).toHaveBeenCalledWith(a.id, serviceID);
+  expect(service.SaveServices).toHaveBeenCalledTimes(1);
+  expect(service.SaveAppShell).not.toHaveBeenCalled();
+  screen.getByRole("button", { name: "编辑服务 pnpm start" });
 });
 
 it("敏感值保存失败可重试，成功后清空输入，后续只传已设置标志，无效草稿阻止退出", async () => {
@@ -947,43 +1034,71 @@ it("敏感值保存失败可重试，成功后清空输入，后续只传已设�
     })
     .mockImplementation(async (_, c) => ({ ...c, version: c.version + 1 }));
   render(<WorkspaceView />);
-  await screen.findByText("已保存");
+  await screen.findByText("继承应用默认 Shell");
+  click("编辑工作区环境变量");
   click("敏感变量");
   fill("变量名 1", "TOKEN");
   fireEvent.blur(fill("变量值 1", "example"));
+  expect(service.SaveServices).not.toHaveBeenCalled();
+  click("保存");
   await screen.findByText(/钥匙串拒绝访问/);
   expect(screen.getByDisplayValue("example").getAttribute("type")).toBe(
     "password",
   );
-  await act(async () => click("重试保存"));
+  await act(async () => click("保存"));
   expect(screen.queryByDisplayValue("example")).toBeNull();
+  expect(document.body.textContent).not.toContain("example");
+  click("编辑工作区环境变量");
+  expect(screen.getByLabelText("变量值 1").getAttribute("value")).toBe("");
   click("文件");
-  await act(async () => {
-    fireEvent.blur(fill("环境变量文件 1", ".env"));
-  });
+  fireEvent.blur(fill("环境变量文件 1", ".env"));
+  service.ChooseFile.mockResolvedValueOnce("");
+  await act(async () => click("选择环境变量文件 1"));
+  screen.getByDisplayValue(".env");
+  await act(async () => click("保存"));
   expect(service.SaveServices.mock.calls.at(-1)?.[1].environment).toEqual({
     files: [".env"],
     variables: [secret],
   });
+  click("编辑工作区环境变量");
   fill("变量名 1", "RENAMED");
+  await act(async () => click("保存"));
+  expect(service.SaveServices).toHaveBeenCalledTimes(3);
   await act(async () => exit());
   expect(service.FinishFlush).toHaveBeenCalledWith("1", false);
   screen.getByText(/请填写敏感值/);
 });
 
-it("敏感值输入中途暂停不覆盖钥匙串，失焦时写入完整值", async () => {
+it("服务配置响应含敏感明文时拒绝展示，错误提示不泄露值", async () => {
   service.List.mockResolvedValue([a]);
-  service.SaveServices.mockResolvedValue({
-    version: 1,
-    groups: [],
-    services: [],
+  service.Services.mockResolvedValue({
+    ...groupConfig,
     environment: {
       files: [],
-      variables: [{ name: "TOKEN", value: "", isSet: true, sensitive: true }],
+      variables: [
+        {
+          name: "TOKEN",
+          value: "unsafe-response",
+          sensitive: true,
+          isSet: true,
+        },
+      ],
     },
   });
   render(<WorkspaceView />);
-  await screen.findByText("已保存");
+  await screen.findByText(/环境变量数据无效/);
+  expect(document.body.innerHTML).not.toContain("unsafe-response");
+  expect(
+    screen.queryByRole("button", { name: "编辑工作区环境变量" }),
+  ).toBeNull();
+  expect(service.SaveServices).not.toHaveBeenCalled();
+});
+
+it("敏感值输入中途暂停、失焦和取消不覆盖钥匙串，取消后移除草稿", async () => {
+  service.List.mockResolvedValue([a]);
+  render(<WorkspaceView />);
+  await screen.findByText("继承应用默认 Shell");
+  click("编辑工作区环境变量");
   click("敏感变量");
   fill("变量名 1", "TOKEN");
   fireEvent.focus(screen.getByLabelText("变量值 1"));
@@ -995,16 +1110,17 @@ it("敏感值输入中途暂停不覆盖钥匙串，失焦时写入完整值", a
     await act(async () => {
       fireEvent.blur(fill("变量值 1", "part-two"));
     });
-    expect(
-      service.SaveServices.mock.calls[0][1].environment.variables?.[0].value,
-    ).toBe("part-two");
+    click("取消");
+    click("编辑工作区环境变量");
     expect(screen.queryByDisplayValue("part-two")).toBeNull();
+    expect(screen.queryByLabelText("变量值 1")).toBeNull();
+    expect(service.SaveServices).not.toHaveBeenCalled();
   } finally {
     vi.useRealTimers();
   }
 });
 
-it("删除服务失败保留标签，重试成功后只清除对应配置和终端标签", async () => {
+it("删除服务失败保留标签，重试成功后只清除对应终端标签", async () => {
   service.List.mockResolvedValue([a]);
   service.Services.mockResolvedValue({
     version: 0,
@@ -1021,7 +1137,7 @@ it("删除服务失败保留标签，重试成功后只清除对应配置和终�
     services: [],
   });
   render(<WorkspaceView />);
-  await screen.findByText("已保存");
+  await screen.findByText("继承应用默认 Shell");
   click("展开 alpha");
   fireEvent.doubleClick(screen.getByRole("button", { name: "pnpm dev" }));
   click("查看终端");
@@ -1029,10 +1145,10 @@ it("删除服务失败保留标签，重试成功后只清除对应配置和终�
   click("删除服务");
   click("确认删除");
   await screen.findByText(/有运行中的服务/);
-  expect(screen.getAllByRole("tab")).toHaveLength(3);
-  await act(async () => click("重试保存"));
+  expect(screen.getAllByRole("tab", { hidden: true })).toHaveLength(2);
+  await act(async () => click("确认删除"));
   expect(screen.getAllByRole("tab")).toHaveLength(1);
-  screen.getByRole("tab", { name: "工作区配置", selected: true });
+  screen.getByRole("tab", { name: "工作区配置已固定", selected: true });
   expect(service.StopService).not.toHaveBeenCalled();
 });
 
@@ -1073,7 +1189,7 @@ it("跨工作区组操作不跳转，部分失败可单独重试，按钮随运�
   ]);
   service.StopGroup.mockResolvedValue(results);
   render(<WorkspaceView />);
-  await screen.findByText("已保存");
+  await screen.findByText("继承应用默认 Shell");
   click("展开 beta");
   expect(screen.queryByLabelText("停止服务组 本地开发")).toBeNull();
   service.ServiceStates.mockResolvedValueOnce({ version: 1, states: [state] });
@@ -1130,13 +1246,16 @@ it("冷启动恢复组配置不执行命令，可固定、定位成员并删除�
     ],
   });
   render(<WorkspaceView />);
-  await screen.findByRole("tab", { name: "服务组 · 本地开发", selected: true });
+  await screen.findByRole("tab", { name: "工作区配置", selected: true });
   fireEvent.doubleClick(
     screen.getByRole("button", { name: "服务组 本地开发" }),
   );
-  click("定位服务 pnpm dev");
-  screen.getByRole("tab", { name: "配置 · pnpm dev", selected: true });
-  expect(screen.getAllByRole("tab")).toHaveLength(2);
+  await act(async () => click("定位服务 pnpm dev"));
+  screen.getByRole("tab", { name: "工作区配置已固定", selected: true });
+  expect(screen.getAllByRole("tab")).toHaveLength(1);
+  expect(service.SaveLayout.mock.calls.at(-1)?.[0].views?.[0].tabs).toEqual([
+    expect.objectContaining({ target: "config:" + serviceID, pinned: true }),
+  ]);
   click("服务组 本地开发");
   click("删除服务组");
   click("确认删除");
@@ -1152,7 +1271,7 @@ it("冷启动恢复组配置不执行命令，可固定、定位成员并删除�
   expect(service.StopService).not.toHaveBeenCalled();
 });
 
-it("创建组期间添加成员，保留新 ID 和后续编辑，删除服务同步移除引用", async () => {
+it("创建组后通过弹窗添加成员，保留新 ID，删除服务同步移除引用", async () => {
   service.List.mockResolvedValue([a]);
   service.Services.mockResolvedValue({
     ...groupConfig,
@@ -1167,21 +1286,34 @@ it("创建组期间添加成员，保留新 ID 和后续编辑，删除服务同
       }),
   ).mockImplementation(async (_, c) => ({ ...c, version: c.version + 1 }));
   render(<WorkspaceView />);
-  await screen.findByText("已保存");
+  await screen.findByText("继承应用默认 Shell");
   click("添加服务组");
   const name = screen.getByLabelText("服务组名称");
   fireEvent.change(name, { target: { value: devGroup.name } });
   fireEvent.blur(name);
+  expect(service.SaveServices).not.toHaveBeenCalled();
+  click("保存");
+  expect(name.matches(":disabled")).toBe(true);
   const first = service.SaveServices.mock.calls[0][1];
   expect(first.groups).toEqual([
     { name: devGroup.name, id: "", serviceIds: [] },
   ]);
-  fireEvent.change(screen.getByLabelText("添加成员"), {
-    target: { value: serviceID },
-  });
   await act(async () =>
     finish({ ...first, version: 1, groups: [{ ...devGroup, serviceIds: [] }] }),
   );
+  click("编辑服务组 本地开发");
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+  try {
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "添加成员" }), {
+      key: "Enter",
+    });
+    fireEvent.keyDown(await screen.findByRole("option", { name: "pnpm dev" }), {
+      key: "Enter",
+    });
+    await act(async () => click("保存"));
+  } finally {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  }
   expect(service.SaveServices.mock.calls[1][1].groups).toEqual([
     { ...devGroup, serviceIds: [serviceID] },
   ]);
@@ -1198,7 +1330,7 @@ it("创建组期间添加成员，保留新 ID 和后续编辑，删除服务同
   expect(service.StartGroup).not.toHaveBeenCalled();
 });
 
-it("运行时移出成员写入失败阻止按旧成员停组，切换后可重试", async () => {
+it("运行时移出成员失败保留草稿，显式重试后可按新成员停组", async () => {
   service.List.mockResolvedValue([a, b]);
   service.Services.mockImplementation(async (id) =>
     id === a.id ? groupConfig : { ...groupConfig, groups: [], services: [] },
@@ -1212,12 +1344,15 @@ it("运行时移出成员写入失败阻止按旧成员停组，切换后可重�
   ).mockImplementation(async (_, c) => ({ ...c, version: c.version + 1 }));
   service.StopGroup.mockResolvedValue([results[1]]);
   render(<WorkspaceView />);
-  await screen.findByText("已保存");
+  await screen.findByText("继承应用默认 Shell");
   click("展开 alpha");
+  click("编辑服务组 本地开发");
   click("移除成员 pnpm dev");
-  await act(async () => click("停止服务组 本地开发"));
+  await act(async () => click("保存"));
   screen.getByText(/保存异常/);
   expect(service.StopGroup).not.toHaveBeenCalled();
+  expect(screen.queryByLabelText("移除成员 pnpm dev")).toBeNull();
+  await act(async () => click("保存"));
   click(b.name);
   click(a.name);
   expect(screen.queryByLabelText("定位服务 pnpm dev")).toBeNull();
@@ -1226,6 +1361,7 @@ it("运行时移出成员写入失败阻止按旧成员停组，切换后可重�
     ...groupConfig,
     groups: [{ ...devGroup, serviceIds: [apiDefinition.id] }],
   });
+  expect(service.SaveServices).toHaveBeenCalledTimes(2);
   expect(service.StopGroup).toHaveBeenCalledWith(a.id, devGroup.id);
   expect(service.StopService).not.toHaveBeenCalled();
 });
@@ -1246,7 +1382,7 @@ it("共享成员手动停止后两个组都可补启，局部停组只调用目�
     states: [state, apiState],
   });
   render(<WorkspaceView />);
-  await screen.findByText("已保存");
+  await screen.findByText("继承应用默认 Shell");
   click("展开 alpha");
   service.ServiceStates.mockResolvedValue({ version: 2, states: [apiState] });
   await act(async () => click("停止 pnpm dev"));
@@ -1293,7 +1429,39 @@ it("布局恢复前的简览选择保留，主面板重新显示时校准服务�
   expect(service.ServiceStates).toHaveBeenCalledTimes(2);
   expect(service.OpenTerminal).not.toHaveBeenCalled();
 });
-it("没有工作区也可从菜单打开应用设置，隐藏时保存", async () => {
+it("应用设置保存中切换工作区，失败后仍可返回重试，不改工作区 Shell", async () => {
+  service.List.mockResolvedValue([a, b]);
+  let fail = () => {};
+  service.SaveAppShell.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        fail = () => reject(new Error("不可执行"));
+      }),
+  ).mockResolvedValueOnce({ version: 1, shell: "/bin/sh" });
+  render(<WorkspaceView />);
+  await screen.findByText(a.path);
+  click("应用设置");
+  fill("应用默认 Shell", "/bin/sh");
+  click("保存");
+  click("返回工作区");
+  await act(async () => click(b.name));
+  await act(async () => fail());
+  screen.getByText(b.path);
+  expect(screen.queryByText(/不可执行/)).toBeNull();
+  click("应用设置");
+  screen.getByText(/不可执行/);
+  screen.getByDisplayValue("/bin/sh");
+  await act(async () => click("保存"));
+  expect(service.SaveAppShell.mock.calls).toEqual(
+    Array(2).fill([{ version: 0, shell: "/bin/sh" }]),
+  );
+  click("返回工作区");
+  screen.getByText(b.path);
+  screen.getByText("继承应用默认 Shell");
+  expect(service.SaveConfig).not.toHaveBeenCalled();
+});
+
+it("没有工作区也可从菜单打开独立应用设置，选择器取消保留路径，隐藏不提交", async () => {
   service.List.mockResolvedValue([]);
   service.SaveAppShell.mockImplementation(async (c) => ({
     ...c,
@@ -1302,16 +1470,22 @@ it("没有工作区也可从菜单打开应用设置，隐藏时保存", async (
   render(<WorkspaceView />);
   await screen.findByText("选择目录");
   await act(async () => handlers.get("desktop:settings")?.({ data: null }));
-  fireEvent.change(screen.getByLabelText("应用默认 Shell"), {
-    target: { value: "/bin/sh" },
-  });
+  screen.getByRole("heading", { name: "应用设置" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.blur(fill("应用默认 Shell", "/bin/sh"));
+  service.ChooseFile.mockResolvedValueOnce("");
+  await act(async () => click("选择应用默认 Shell"));
+  screen.getByDisplayValue("/bin/sh");
   await act(async () => handlers.get("desktop:hide")?.({ data: null }));
+  expect(service.SaveAppShell).not.toHaveBeenCalled();
+  await act(async () => click("保存"));
   expect(service.SaveAppShell).toHaveBeenCalledWith({
     version: 0,
     shell: "/bin/sh",
   });
-  click("完成");
-  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(service.SaveLogLimits).not.toHaveBeenCalled();
+  click("返回工作区");
+  expect(screen.queryByLabelText("应用默认 Shell")).toBeNull();
 });
 
 it("从简览切换工作区时不沿用原工作区的定位请求", async () => {
@@ -1332,7 +1506,7 @@ it("从简览切换工作区时不沿用原工作区的定位请求", async () =
   render(<WorkspaceView />);
   await screen.findByText(a.path);
   click("展开 alpha");
-  click("Shell 路径");
+  click(a.name);
   await act(async () => handlers.get("desktop:open")?.({ data: b.id }));
   screen.getByText(b.path);
   expect(screen.getByRole("tabpanel").scrollTop).toBe(123);
@@ -1350,15 +1524,19 @@ it("服务日志默认关闭，提示回显风险，保存失败可重试且不�
     new Error("无法写入"),
   ).mockImplementation(async (_, c) => ({ ...c, version: c.version + 1 }));
   render(<WorkspaceView />);
-  fireEvent.click(await screen.findByText("高级配置"));
-  const field = screen.getByLabelText("保存服务日志");
-  expect(field.matches(":checked")).toBe(false);
+  await screen.findByText("继承应用默认 Shell");
+  click("编辑服务 pnpm dev");
+  click("高级配置");
+  const field = screen.getByRole("checkbox", { name: "保存服务日志" });
+  expect(field.getAttribute("aria-checked")).toBe("false");
   screen.getByText(/终端回显可能包含密码/);
   fireEvent.click(field);
   await act(async () => fireEvent.blur(field));
+  expect(service.SaveServices).not.toHaveBeenCalled();
+  click("保存");
   await screen.findByText(/无法写入/);
-  expect(field.matches(":checked")).toBe(true);
-  await act(async () => click("重试保存"));
+  expect(field.getAttribute("aria-checked")).toBe("true");
+  await act(async () => click("保存"));
   expect(service.SaveServices).toHaveBeenLastCalledWith(
     a.id,
     expect.objectContaining({ services: [{ ...definition, saveLogs: true }] }),
@@ -1384,56 +1562,59 @@ it("历史日志仅按需展示纯文本，切换工作区忽略旧读取，失�
     .mockRejectedValueOnce(new Error("日志不可读"))
     .mockResolvedValueOnce("<b>服务输出</b>");
   render(<WorkspaceView />);
-  fireEvent.click(await screen.findByText("高级配置"));
+  await screen.findByText("继承应用默认 Shell");
   expect(service.ServiceLog).not.toHaveBeenCalled();
   click("查看历史日志");
   expect(service.ServiceLog).toHaveBeenCalledWith(a.id, serviceID);
-  click(b.name);
-  fireEvent.click(await screen.findByText("高级配置"));
+  screen.getByRole("dialog", { name: "历史日志" });
+  await act(async () => handlers.get("desktop:open")?.({ data: b.id }));
+  screen.getByText(b.path);
   click("查看历史日志");
   await screen.findByText(/日志不可读/);
   await act(async () => click("重试读取日志"));
   expect(service.ServiceLog).toHaveBeenLastCalledWith(b.id, serviceID);
   await act(async () => finish("旧工作区内容"));
   expect(screen.queryByText("旧工作区内容")).toBeNull();
-  expect(screen.getByLabelText("历史日志").textContent).toBe("<b>服务输出</b>");
-  click("收起日志");
-  expect(screen.queryByLabelText("历史日志")).toBeNull();
+  expect(screen.getByText("<b>服务输出</b>").tagName).toBe("PRE");
+  click("关闭");
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-it("应用日志限制共用草稿，拒绝非法值，退出保存失败保留编辑并按版本重试", async () => {
+it("应用日志限制拒绝非法值，退出不提交，显式保存失败保留编辑并按版本重试", async () => {
   service.List.mockResolvedValue([a]);
   service.SaveLogLimits.mockRejectedValueOnce(new Error("无法保存策略"));
   render(<WorkspaceView />);
   await screen.findByText(a.path);
-  fireEvent.click(screen.getByText(/应用设置 · 默认 Shell/));
-  const days = screen.getByLabelText("保留天数");
+  click("应用设置");
+  expect(screen.queryByRole("tab")).toBeNull();
   screen.getByDisplayValue("7");
   screen.getByDisplayValue("100");
-  fireEvent.change(days, { target: { value: "3651" } });
+  fill("保留天数", "3651");
+  expect(
+    screen.getByRole("button", { name: "保存" }).matches(":disabled"),
+  ).toBe(true);
   await act(async () => exit());
   expect(service.FinishFlush).toHaveBeenCalledWith("1", false);
   expect(service.SaveLogLimits).not.toHaveBeenCalled();
-  fireEvent.change(days, { target: { value: "14" } });
-  await act(async () => handlers.get("desktop:settings")?.({ data: null }));
-  const modal = screen.getByRole("alertdialog");
-  expect(modal.querySelector('input[value="14"]')).not.toBeNull();
-  fireEvent.change(
-    screen.getByRole("spinbutton", { name: "单服务容量（MB）" }),
-    { target: { value: "120" } },
-  );
+  fill("保留天数", "14");
+  fill("单服务容量（MB）", "120");
   await act(async () => exit("2"));
   expect(service.FinishFlush).toHaveBeenCalledWith("2", false);
-  expect(modal.textContent).toContain("无法保存策略");
-  await act(async () => click("重试日志设置"));
-  expect(service.SaveLogLimits).toHaveBeenLastCalledWith({
-    days: 14,
-    maxMB: 120,
-    version: 0,
-  });
-  click("完成");
-  fireEvent.change(days, { target: { value: "20" } });
-  await act(async () => handlers.get("desktop:hide")?.({ data: null }));
+  expect(service.SaveLogLimits).not.toHaveBeenCalled();
+  await act(async () => click("保存"));
+  screen.getByText(/无法保存策略/);
+  await act(async () => click("保存"));
+  expect(service.SaveLogLimits.mock.calls).toEqual(
+    Array(2).fill([
+      {
+        days: 14,
+        maxMB: 120,
+        version: 0,
+      },
+    ]),
+  );
+  fill("保留天数", "20");
+  await act(async () => click("保存"));
   expect(service.SaveLogLimits).toHaveBeenLastCalledWith({
     days: 20,
     maxMB: 120,
@@ -1466,7 +1647,7 @@ it("无工作区时仍提示待清理，迟到的初始化不能覆盖事件，�
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("日志限制输入停顿不会触发清理，失焦或关闭设置保存完整数值", async () => {
+it("日志限制暂停、失焦和切换不触发写入，取消恢复上次保存的数值", async () => {
   service.List.mockResolvedValue([]);
   render(<WorkspaceView />);
   await screen.findByText("选择目录");
@@ -1484,20 +1665,15 @@ it("日志限制输入停顿不会触发清理，失焦或关闭设置保存完�
   }
   fireEvent.change(days, { target: { value: "14" } });
   await act(async () => fireEvent.blur(days));
-  expect(service.SaveLogLimits).toHaveBeenCalledWith({
-    version: 0,
-    days: 14,
-    maxMB: 100,
-  });
-  fireEvent.change(screen.getByLabelText("单服务容量（MB）"), {
-    target: { value: "150" },
-  });
-  await act(async () => click("完成"));
-  expect(service.SaveLogLimits).toHaveBeenLastCalledWith({
-    version: 1,
-    days: 14,
-    maxMB: 150,
-  });
+  click("返回工作区");
+  expect(service.SaveLogLimits).not.toHaveBeenCalled();
+  click("应用设置");
+  screen.getByDisplayValue("14");
+  fill("单服务容量（MB）", "150");
+  await act(async () => click("取消"));
+  screen.getByDisplayValue("7");
+  screen.getByDisplayValue("100");
+  expect(service.SaveLogLimits).not.toHaveBeenCalled();
 });
 
 vi.mock("../vcs/VCSPage", () => ({

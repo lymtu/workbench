@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import { ServiceLabel } from "./ServiceLabel";
 import { Layers, Play, Square } from "lucide-react";
 import type { ServiceRuntime } from "./ServiceRuntime";
@@ -48,26 +49,28 @@ export function GroupRow({
           </span>
         </ServiceLabel>
         {(!serviceIds.length || running < serviceIds.length) && (
-          <button
-            className="icon size-6"
+          <Button
+            size="icon-xs"
+            variant="ghost"
             disabled={busy || !serviceIds.length}
             aria-label={"启动服务组 " + name}
             title={serviceIds.length ? "启动服务组 " + name : "请先添加成员"}
             onClick={() => book.runGroup(id, "StartGroup")}
           >
             <Play size={13} className="text-success" />
-          </button>
+          </Button>
         )}
         {states.some(isActive) && (
-          <button
-            className="icon size-6"
+          <Button
+            size="icon-xs"
+            variant="ghost"
             disabled={busy}
             aria-label={"停止服务组 " + name}
             title={"停止服务组 " + name}
             onClick={() => book.runGroup(id, "StopGroup")}
           >
             <Square size={13} className="text-danger" />
-          </button>
+          </Button>
         )}
       </div>
       {book.groupErrors.has(id) && (

@@ -11,6 +11,29 @@ import (
 	"workbench/internal/workspace"
 )
 
+func TestChooseFile(t *testing.T) {
+	selected := "/tmp/临时 项目/.env"
+	var dialogErr error
+	s := New(
+		nil,
+		nil,
+		nil,
+		nil,
+		Options{ChooseFile: func() (string, error) { return selected, dialogErr }},
+	)
+	if path, err := s.ChooseFile(); path != selected || err != nil {
+		t.Fatalf("selection = %q, %v", path, err)
+	}
+	selected = ""
+	if path, err := s.ChooseFile(); path != "" || err != nil {
+		t.Fatalf("cancellation = %q, %v", path, err)
+	}
+	dialogErr = errors.New("dialog unavailable")
+	if path, err := s.ChooseFile(); path != "" || !errors.Is(err, dialogErr) {
+		t.Fatalf("failure = %q, %v", path, err)
+	}
+}
+
 func TestWorkspaceService(t *testing.T) {
 	ctx := t.Context()
 	dir := filepath.Join(t.TempDir(), "数据 ?#")

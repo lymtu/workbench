@@ -9,10 +9,9 @@ import type {
 
 export type Env = { files: string[]; variables: Variable[] };
 export type Definition = Omit<Service, "environment"> & {
-  key: string;
   environment: Env;
 };
-export type GroupDraft = Group & { key: string; serviceIds: string[] };
+export type GroupDraft = Group & { serviceIds: string[] };
 export type Draft = {
   version: number;
   environment: Env;
@@ -68,12 +67,9 @@ export function readConfiguration(input: Services): Draft {
     )
       throw new Error("服务数据无效");
     ids.add(s.id);
-    return { ...s, key: s.id, environment: environment(s.environment) };
+    return { ...s, environment: environment(s.environment) };
   });
-  const groups = readGroups(input.groups, ids).map((group) => ({
-    ...group,
-    key: group.id,
-  }));
+  const groups = readGroups(input.groups, ids);
   return {
     groups,
     version: input.version,
@@ -119,22 +115,35 @@ export function draftError(draft: Draft) {
   return "";
 }
 
-function reconcileEnv(current: Env, sent: Env, saved: Env): Env {
-  if (current === sent) return saved;
-  return {
-    ...current,
-    variables: current.variables.map((v) => {
-      if (!v.sensitive) return v;
-      const index = sent.variables.indexOf(v);
-      return index >= 0 ? saved.variables[index] : v;
-    }),
-  };
+function validVariables(sent: Env, saved: Env) {
+  return (
+    sent.variables.length === saved.variables.length &&
+    sent.variables.every((variable, index) => {
+      const result = saved.variables[index];
+      return (
+        variable.name === result.name && variable.sensitive === result.sensitive
+      );
+    })
+  );
 }
 
-// 保存期间输入框仍可编辑。只接收新版本、分配的 ID 和未再修改的字段。
-export function reconcile(current: Draft, sent: Draft, saved: Draft): Draft {
+export function saveError(draft: Draft, cause: unknown) {
+  const message = String(cause);
+  for (const { variables } of [
+    draft.environment,
+    ...draft.services.map((s) => s.environment),
+  ]) {
+    for (const { sensitive, value } of variables)
+      if (sensitive && value && message.includes(value))
+        return "保存服务配置失败，请检查敏感变量和钥匙串权限";
+  }
+  return "保存服务配置失败 · " + message;
+}
+
+export function validateSave(sent: Draft, saved: Draft) {
   if (
     saved.version !== sent.version + 1 ||
+    !validVariables(sent.environment, saved.environment) ||
     saved.groups.length !== sent.groups.length ||
     sent.groups.some(
       (g, i) =>
@@ -146,44 +155,12 @@ export function reconcile(current: Draft, sent: Draft, saved: Draft): Draft {
     sent.services.some(
       (s, i) =>
         (s.id && s.id !== saved.services[i].id) ||
+        !validVariables(s.environment, saved.services[i].environment) ||
         s.saveLogs !== saved.services[i].saveLogs,
     )
   )
     throw new Error("保存结果无效");
-  return {
-    version: saved.version,
-    environment: reconcileEnv(
-      current.environment,
-      sent.environment,
-      saved.environment,
-    ),
-    groups: current.groups.map((group) => {
-      const i = sent.groups.findIndex((prev) => prev.key === group.key);
-      if (i < 0) return group;
-      const result = saved.groups[i];
-      return {
-        ...group,
-        id: result.id,
-        name: group.name === sent.groups[i].name ? result.name : group.name,
-      };
-    }),
-    services: current.services.map((s) => {
-      const i = sent.services.findIndex((prev) => prev.key === s.key);
-      if (i < 0) return s;
-      const prev = sent.services[i],
-        result = saved.services[i];
-      return {
-        ...s,
-        id: result.id,
-        dir: s.dir === prev.dir ? result.dir : s.dir,
-        environment: reconcileEnv(
-          s.environment,
-          prev.environment,
-          result.environment,
-        ),
-      };
-    }),
-  };
+  return saved;
 }
 
 export function readGroups(items: Group[] | null, ids: Set<string>) {

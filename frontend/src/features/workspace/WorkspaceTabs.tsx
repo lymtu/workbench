@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import * as Tabs from "@radix-ui/react-tabs";
+import { TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Button } from "@/components/ui/button";
 import {
   Plus,
   RefreshCw,
@@ -9,7 +10,12 @@ import {
   GitBranch,
   Settings2,
 } from "lucide-react";
-import * as Menu from "@radix-ui/react-dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { terminalKey, type TerminalState } from "./useTerminals";
 import {
   isTerminal,
@@ -26,7 +32,6 @@ type Props = Pick<
 > & {
   view?: WorkspaceViewState;
   states?: Map<string, { title: string; runId: string }>;
-  groups?: { id: string; name: string }[];
   services?: { id: string; command: string }[];
   terminals: Map<string, TerminalState>;
   addTerminal: () => void;
@@ -41,7 +46,6 @@ export function WorkspaceTabs({
   view,
   terminals,
   services,
-  groups,
   states,
   addTerminal,
   closeTerminal,
@@ -51,54 +55,42 @@ export function WorkspaceTabs({
     selected.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [view?.id, view?.active, terminals]);
   return (
-    <header className="bar pr-2 gap-2 bg-panel text-muted">
+    <header className="window-bar flex-1 min-w-0 flex items-center pr-2 gap-2 text-muted">
       {current && view && view.tabs.length ? (
-        <Tabs.List
+        <TabsList
           aria-label="工作区标签"
-          className="flex h-full overflow-x-auto"
+          className="flex justify-start gap-1 overflow-x-auto p-0.5 rounded-none [scrollbar-width:none]"
         >
           {view.tabs.map((tab) => {
             const { target, pinned } = tab;
             const state = isTerminal(tab)
               ? terminals.get(terminalKey(current.id, tab.target))
               : undefined;
-            const service = services?.find(
-              (s) =>
-                target === "service:" + s.id || target === "config:" + s.id,
-            );
+            const service = services?.find((s) => target === "service:" + s.id);
             const run = service && states?.get(service.id);
-            const label =
-              target === "vcs"
+            const label = isConfig(tab)
+              ? "工作区配置"
+              : target === "vcs"
                 ? "版本管理"
-                : target.startsWith("group:")
-                  ? "服务组 · " +
-                    (groups?.find((g) => target === "group:" + g.id)?.name ??
-                      "加载中")
-                  : service
-                    ? isService(tab)
-                      ? (run?.runId && run.title) || service.command
-                      : "配置 · " + service.command
-                    : target === "workspace"
-                      ? "工作区配置"
-                      : target === "shell"
-                        ? "Shell 路径"
-                        : state && "session" in state
-                          ? state.session.title
-                          : "终端";
+                : isService(tab)
+                  ? (run?.runId && run.title) || service?.command || "服务终端"
+                  : state && "session" in state
+                    ? state.session.title
+                    : "终端";
             return (
               <div
                 key={target}
                 ref={target === view.active ? selected : null}
                 className={
-                  "flex shrink-0 items-center border-r pr-2 " +
+                  "flex h-7 shrink-0 items-center rounded-md pr-1 " +
                   (view.active === target
-                    ? "bg-surface text-ink shadow-[inset_0_2px_var(--color-accent)]"
-                    : "")
+                    ? "bg-surface text-ink shadow-xs ring-1 ring-line"
+                    : "hover:bg-rail")
                 }
               >
-                <Tabs.Trigger
+                <TabsTrigger
                   value={target}
-                  className="flex h-full items-center gap-2 px-3 focus-visible:-outline-offset-2"
+                  className="group-data-[variant=default]/tabs-list:data-[state=active]:shadow-none data-[state=active]:bg-transparent gap-2 pl-2.5 pr-1"
                   disabled={busy}
                   title={pinned ? label : "双击固定标签"}
                   onClick={(event) => {
@@ -124,9 +116,7 @@ export function WorkspaceTabs({
                 >
                   {target === "vcs" ? (
                     <GitBranch size={15} />
-                  ) : target === "workspace" ||
-                    target.startsWith("config:") ||
-                    target.startsWith("group:") ? (
+                  ) : isConfig(tab) ? (
                     <Settings2 size={15} />
                   ) : (
                     <Terminal size={15} />
@@ -141,9 +131,10 @@ export function WorkspaceTabs({
                   {pinned && isConfig(tab) && (
                     <Pin size={12} className="text-muted" aria-label="已固定" />
                   )}
-                </Tabs.Trigger>
-                <button
-                  className="icon size-5"
+                </TabsTrigger>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
                   aria-label={"关闭 " + label}
                   disabled={busy || (isTerminal(tab) && !state)}
                   onClick={() =>
@@ -157,62 +148,63 @@ export function WorkspaceTabs({
                   }
                 >
                   <X size={13} />
-                </button>
+                </Button>
               </div>
             );
           })}
-        </Tabs.List>
-      ) : (
-        <span className="pl-4 truncate">{current?.name ?? "Workbench"}</span>
-      )}
+        </TabsList>
+      ) : null}
       {current && (
-        <Menu.Root modal={false}>
-          <Menu.Trigger
-            aria-label="新建标签"
-            title="新建标签"
-            disabled={busy}
-            className="icon size-7 data-[state=open]:bg-selected"
-          >
-            <Plus size={16} />
-          </Menu.Trigger>
-          <Menu.Portal>
-            <Menu.Content
-              align="start"
-              sideOffset={5}
-              className="min-w-36 border shadow-lg rounded-lg p-1 bg-surface"
-              onCloseAutoFocus={(event) => event.preventDefault()}
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="新建标签"
+              title="新建标签"
+              disabled={busy}
+              className="data-[state=open]:bg-selected"
             >
-              <Menu.Item
-                disabled={busy || !current.available}
-                className="flex items-center gap-2 rounded-md px-3 py-1.5 outline-none cursor-pointer data-highlighted:bg-selected data-disabled:text-muted data-disabled:cursor-default"
-                onSelect={addTerminal}
-              >
-                <Terminal size={15} />
-                终端
-              </Menu.Item>
-              <Menu.Item
-                disabled={busy || !current.available}
-                className="flex items-center gap-2 rounded-md px-3 py-1.5 outline-none cursor-pointer data-highlighted:bg-selected data-disabled:text-muted data-disabled:cursor-default"
-                onSelect={() =>
-                  dispatch({ type: "vcs", id: current.id, target: "vcs" })
-                }
-              >
-                <GitBranch size={15} />
-                版本管理
-              </Menu.Item>
-            </Menu.Content>
-          </Menu.Portal>
-        </Menu.Root>
+              <Plus size={16} />
+            </Button>
+          </DropdownMenuTrigger>
+
+          <DropdownMenuContent
+            align="start"
+            sideOffset={5}
+            className="min-w-36 border shadow-lg rounded-lg p-1 bg-surface"
+            onCloseAutoFocus={(event) => event.preventDefault()}
+          >
+            <DropdownMenuItem
+              disabled={busy || !current.available}
+              onSelect={addTerminal}
+            >
+              <Terminal size={15} />
+              终端
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={busy || !current.available}
+              onSelect={() =>
+                dispatch({ type: "vcs", id: current.id, target: "vcs" })
+              }
+            >
+              <GitBranch size={15} />
+              版本管理
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
-      <button
-        className="icon size-7 ml-auto"
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="ml-auto"
         disabled={busy}
         title="刷新工作区"
         aria-label="刷新工作区"
         onClick={refresh}
       >
         <RefreshCw size={14} />
-      </button>
+      </Button>
     </header>
   );
 }

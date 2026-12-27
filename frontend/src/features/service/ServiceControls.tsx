@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import { ServiceLabel } from "./ServiceLabel";
 import { GroupRow } from "./GroupRow";
 import { Play, RotateCw, Square } from "lucide-react";
@@ -8,13 +9,11 @@ export function ServiceControls({
   book,
   id,
   disabled,
-  startNew,
   compact = false,
 }: {
   book: ServiceRuntime;
   id: string;
   disabled: boolean;
-  startNew?: () => void;
   compact?: boolean;
 }) {
   const state = book.snapshot?.states.get(id);
@@ -29,8 +28,9 @@ export function ServiceControls({
           {statusText(state)}
         </span>
       )}
-      <button
-        className={compact ? "icon size-6" : "button"}
+      <Button
+        size={compact ? "icon-xs" : "sm"}
+        variant={compact ? "ghost" : "outline"}
         disabled={
           disabled ||
           !book.snapshot ||
@@ -39,11 +39,7 @@ export function ServiceControls({
         }
         aria-label={compact ? label + " " + command : label}
         title={command ? label + " " + command : label}
-        onClick={() =>
-          !id && startNew
-            ? startNew()
-            : book.run(id, active ? "StopService" : "StartService")
-        }
+        onClick={() => book.run(id, active ? "StopService" : "StartService")}
       >
         {active ? (
           <Square className="text-danger" size={13} />
@@ -51,16 +47,17 @@ export function ServiceControls({
           <Play className="text-success" size={13} />
         )}
         {!compact && label}
-      </button>
-      {!compact && (active || !!state?.runId) && (
-        <button
-          className="button"
-          disabled={disabled || !!pending || state?.status === "stopping"}
+      </Button>
+      {!compact && state?.status === "running" && (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={disabled || !!pending}
           onClick={() => book.run(id, "RestartService")}
         >
           <RotateCw size={13} />
           重启
-        </button>
+        </Button>
       )}
     </>
   );

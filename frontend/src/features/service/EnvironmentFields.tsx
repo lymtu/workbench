@@ -1,3 +1,7 @@
+import { PathField } from "../workspace/PathField";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
 import { KeyRound, Plus, X } from "lucide-react";
 import type { Env } from "./configuration";
 
@@ -24,21 +28,22 @@ export function EnvironmentFields({
     <section className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-medium mr-auto">环境变量</h3>
-        <button
-          className="button"
+        <Button
+          variant="outline"
+          size="sm"
           onClick={() => edit({ ...env, files: [...files, ""] })}
         >
           <Plus size={13} />
           文件
-        </button>
-        <button className="button" onClick={() => add(false)}>
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => add(false)}>
           <Plus size={13} />
           变量
-        </button>
-        <button className="button" onClick={() => add(true)}>
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => add(true)}>
           <KeyRound size={13} />
           敏感变量
-        </button>
+        </Button>
       </div>
       {(files.length > 0 || variables.length > 0) && (
         <p className="text-muted text-xs">
@@ -48,27 +53,27 @@ export function EnvironmentFields({
       )}
       {files.map((path, index) => (
         <div key={index} className="flex items-center gap-2">
-          <input
-            className="field"
-            aria-label={"环境变量文件 " + (index + 1)}
+          <PathField
+            label={"环境变量文件 " + (index + 1)}
             placeholder=".env.local"
             value={path}
-            onChange={(e) =>
+            onChange={(value) =>
               edit({
                 ...env,
-                files: files.map((p, i) => (i === index ? e.target.value : p)),
+                files: files.map((p, i) => (i === index ? value : p)),
               })
             }
           />
-          <button
-            className="icon size-7"
+          <Button
+            variant="ghost"
+            size="icon-sm"
             aria-label={"移除文件 " + (index + 1)}
             onClick={() =>
               edit({ ...env, files: files.filter((_, i) => i !== index) })
             }
           >
             <X size={14} />
-          </button>
+          </Button>
         </div>
       ))}
       {variables.map((v, index) => {
@@ -80,8 +85,8 @@ export function EnvironmentFields({
         }
         return (
           <div key={index} className="flex gap-2 items-center">
-            <input
-              className="field flex-1"
+            <Input
+              className="font-mono flex-1"
               aria-label={"变量名 " + (index + 1)}
               placeholder="NAME"
               value={v.name}
@@ -89,8 +94,8 @@ export function EnvironmentFields({
                 replace({ ...v, name: e.target.value, isSet: false })
               }
             />
-            <input
-              className="field flex-[1.4]"
+            <Input
+              className="font-mono flex-[1.4]"
               autoComplete="off"
               aria-label={"变量值 " + (index + 1)}
               type={v.sensitive ? "password" : "text"}
@@ -105,13 +110,12 @@ export function EnvironmentFields({
               onChange={(e) => replace({ ...v, value: e.target.value })}
             />
             <label className="flex gap-1 items-center shrink-0">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={v.sensitive}
-                onChange={(e) =>
+                onCheckedChange={(checked) =>
                   replace({
                     ...v,
-                    sensitive: e.target.checked,
+                    sensitive: checked === true,
                     isSet: false,
                     value: v.sensitive ? "" : v.value,
                   })
@@ -119,8 +123,9 @@ export function EnvironmentFields({
               />
               敏感
             </label>
-            <button
-              className="icon size-7"
+            <Button
+              variant="ghost"
+              size="icon-sm"
               aria-label={"移除变量 " + (index + 1)}
               onClick={() =>
                 edit({
@@ -130,10 +135,38 @@ export function EnvironmentFields({
               }
             >
               <X size={14} />
-            </button>
+            </Button>
           </div>
         );
       })}
     </section>
+  );
+}
+
+export function EnvironmentSummary({ env }: { env: Env }) {
+  if (!env.files.length && !env.variables.length)
+    return <span className="text-muted">未设置</span>;
+  return (
+    <div className="flex gap-2 flex-wrap select-text">
+      {env.files.map((path, i) => (
+        <code key={i} className="text-xs rounded bg-rail py-1 px-2 break-all">
+          {path}
+        </code>
+      ))}
+      {env.variables.map((v) => (
+        <span
+          key={v.name}
+          className="inline-flex items-center gap-1 text-xs rounded bg-rail py-1 px-2 min-w-0"
+        >
+          <code className="break-all">{v.name}</code>
+          {v.sensitive && (
+            <>
+              <KeyRound size={12} />
+              <span className="shrink-0 text-muted">已设置</span>
+            </>
+          )}
+        </span>
+      ))}
+    </div>
   );
 }

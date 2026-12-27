@@ -1,5 +1,5 @@
 import { Suspense, useState, useEffect } from "react";
-import * as Tabs from "@radix-ui/react-tabs";
+import { TabsContent } from "@/components/ui/tabs";
 import type { ServiceTarget } from "../workspace/layout";
 import { Screen } from "../workspace/TerminalPanel";
 import { ServiceControls, ServiceMessage } from "./ServiceControls";
@@ -23,7 +23,7 @@ export function ServicePanel({
     if (active) setShown(true);
   }, [active]);
   return (
-    <Tabs.Content
+    <TabsContent
       forceMount
       hidden={!active}
       value={active ? target : book.id + ":" + target}
@@ -57,6 +57,6 @@ export function ServicePanel({
       ) : (
         <p className="m-auto text-muted">启动后在这里查看输出</p>
       )}
-    </Tabs.Content>
+    </TabsContent>
   );
 }

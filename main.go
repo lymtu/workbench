@@ -82,6 +82,11 @@ func run() error {
 			CanChooseFiles(false).CanChooseDirectories(true).
 			CanCreateDirectories(false).PromptForSingleSelection()
 	}
+	chooseFile := func() (string, error) {
+		return app.Dialog.OpenFile().AttachToWindow(window).
+			CanChooseFiles(true).CanChooseDirectories(false).
+			ShowHiddenFiles(true).CanCreateDirectories(false).PromptForSingleSelection()
+	}
 	guard = desktop.NewQuitGuard(windows.RequestFlush, windows.FlushTimeout, app.Quit)
 	confirm := func(ctx context.Context, prompt desktop.Prompt) bool {
 		answer := make(chan bool, 1)
@@ -111,10 +116,11 @@ func run() error {
 		guard,
 		confirm,
 		desktop.Options{
-			Logs:    logs,
-			Windows: windows,
-			Changed: func(c service.Change) { app.Event.Emit("service:changed", c) },
-			Warning: warning,
+			ChooseFile: chooseFile,
+			Logs:       logs,
+			Windows:    windows,
+			Changed:    func(c service.Change) { app.Event.Emit("service:changed", c) },
+			Warning:    warning,
 		},
 	)
 	desktop.RegisterStreams(app, window, bridge)

@@ -12,10 +12,11 @@ import (
 )
 
 type Options struct {
-	Logs    *workbench.Logs
-	Windows *Windows
-	Changed func(service.Change)
-	Warning func(error)
+	ChooseFile func() (string, error)
+	Logs       *workbench.Logs
+	Windows    *Windows
+	Changed    func(service.Change)
+	Warning    func(error)
 }
 
 type WorkspaceService struct {
@@ -28,6 +29,7 @@ type WorkspaceService struct {
 	guard           *QuitGuard
 	registry        *workspace.Registry
 	chooseDirectory func() (string, error)
+	chooseFile      func() (string, error)
 }
 
 func New(
@@ -41,6 +43,7 @@ func New(
 		registry:        registry,
 		windows:         options.Windows,
 		chooseDirectory: chooseDirectory,
+		chooseFile:      options.ChooseFile,
 		guard:           guard,
 		sessions:        workbench.NewSessions(registry, options.Changed, options.Logs),
 		logs:            options.Logs,
@@ -66,6 +69,14 @@ func (s *WorkspaceService) List(ctx context.Context) ([]Workspace, error) {
 		result[i] = Workspace(e)
 	}
 	return result, nil
+}
+
+func (s *WorkspaceService) ChooseFile() (string, error) {
+	path, err := s.chooseFile()
+	if err != nil {
+		return "", fmt.Errorf("选择文件失败: %w", err)
+	}
+	return path, nil
 }
 
 func (s *WorkspaceService) Add(ctx context.Context) (*Workspace, error) {

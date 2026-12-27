@@ -15,9 +15,8 @@ function validate(config: Config) {
   return config;
 }
 
-// 每个工作区只有一个编辑器。隐藏时保留草稿和写入队列，移除时释放。
 export function useConfig(id: string | null, visible: boolean) {
-  return useAutoSave<Config, string>({
+  return useManualSave<Config, string>({
     visible,
     initial: "",
     read: async () =>
@@ -39,12 +38,11 @@ export function useConfig(id: string | null, visible: boolean) {
   });
 }
 
-export function useAutoSave<
+export function useManualSave<
   T extends { version: number },
   D extends string | object,
 >({
   visible,
-  debounce = true,
   initial,
   read,
   write,
@@ -53,7 +51,6 @@ export function useAutoSave<
   check,
 }: {
   visible: boolean;
-  debounce?: boolean;
   initial: D;
   read: () => Promise<T>;
   write: (saved: T, value: D) => Promise<T>;
@@ -66,20 +63,7 @@ export function useAutoSave<
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(false);
   const saved = useRef<T | null>(null);
-  const pending = useRef<D | null>(null);
-  const writing = useRef<Promise<void> | null>(null);
-  const timer = useRef<number | undefined>(undefined);
-  const alive = useRef(true);
-  const latest = useRef(initial);
-
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-      window.clearTimeout(timer.current);
-    };
-  }, []);
-
+  const writing = useRef<Promise<boolean> | null>(null);
   const reading = useRef(false);
   async function load() {
     if (reading.current || saved.current) return;
@@ -89,8 +73,7 @@ export function useAutoSave<
     try {
       const config = await read();
       saved.current = config;
-      latest.current = fields(config);
-      setDraft(latest.current);
+      setDraft(fields(config));
     } catch (err) {
       setError("读取配置失败 · " + String(err));
     } finally {
@@ -103,71 +86,67 @@ export function useAutoSave<
     if (visible && !loading && !saved.current && !error) void load();
   }, [visible, loading, error]);
 
-  async function flush() {
-    window.clearTimeout(timer.current);
-    const value = latest.current;
-    if (!saved.current) return true;
-    if (check(value)) {
-      await writing.current;
-      return false;
-    }
-    if (!writing.current && matches(saved.current, value)) return true;
-    pending.current = value;
-    if (!writing.current) {
-      setSaving(true);
-      setError("");
-      writing.current = drain().finally(() => {
+  // 退出只等待已确认的写入，未保存的修改由用户处理。
+  function flush() {
+    return (
+      writing.current ??
+      Promise.resolve(!saved.current || matches(saved.current, draft))
+    );
+  }
+
+  function save() {
+    if (writing.current) return writing.current;
+    const previous = saved.current;
+    if (!previous) return Promise.resolve(false);
+    const invalid = check(draft);
+    setError(invalid);
+    if (invalid) return Promise.resolve(false);
+    if (matches(previous, draft)) return Promise.resolve(true);
+
+    setSaving(true);
+    writing.current = write(previous, draft)
+      .then((result) => {
+        if (result.version !== previous.version + 1 || !matches(result, draft))
+          throw new Error("保存结果无效");
+        saved.current = result;
+        setDraft(fields(result));
+        return true;
+      })
+      .catch((err) => {
+        setError("保存失败 · " + String(err));
+        return false;
+      })
+      .finally(() => {
         writing.current = null;
         setSaving(false);
       });
-    }
-    await writing.current;
-    return matches(saved.current, latest.current);
-  }
-
-  async function drain() {
-    if (!saved.current) return;
-    // 上一次写入成功后才能取得下一次写入版本。中途继续输入只提交最后的有效值。
-    while (alive.current && pending.current !== null) {
-      const value: D = pending.current;
-      pending.current = null;
-      if (matches(saved.current, value)) continue;
-      try {
-        const config = await write(saved.current, value);
-        if (
-          config.version !== saved.current.version + 1 ||
-          !matches(config, value)
-        )
-          throw new Error("保存结果无效");
-        saved.current = config;
-      } catch (err) {
-        if (latest.current === value) {
-          pending.current = null;
-          setError("保存失败 · " + String(err));
-        }
-      }
-    }
+    return writing.current;
   }
 
   function edit(value: D) {
+    if (!saved.current || writing.current) return;
     setDraft(value);
-    latest.current = value;
-    pending.current = null;
-    window.clearTimeout(timer.current);
-    const invalid = check(value);
-    setError(invalid);
-    if (!invalid && debounce) timer.current = window.setTimeout(flush, 400);
+    setError(check(value));
+  }
+
+  function reset() {
+    if (!saved.current || writing.current) return;
+    setDraft(fields(saved.current));
+    setError("");
   }
 
   return {
     draft,
+    saved: saved.current,
     edit,
+    save,
+    reset,
     flush,
     load,
     error,
     saving,
     loading,
     ready: saved.current !== null,
-    dirty: !saved.current || !matches(saved.current, draft),
+    dirty: !!saved.current && !matches(saved.current, draft),
   };
 }

@@ -3,7 +3,7 @@ import { v4 as uuid } from "uuid";
 import { WorkspaceService } from "../../../bindings/workbench/internal/desktop";
 import type { Session } from "../terminal/session";
 import type { ServiceTarget, TerminalTarget } from "./layout";
-import type { Editors } from "./useExitFlush";
+
 import type { useWorkspaces } from "./useWorkspaces";
 
 export type TerminalState = { session: Session } | { error: string };
@@ -21,7 +21,7 @@ export function useTerminals(
     change,
     dispatch,
   }: Pick<ReturnType<typeof useWorkspaces>, "current" | "change" | "dispatch">,
-  editors: Editors,
+
   locked: boolean,
 ) {
   const [terminals, setTerminals] = useState(
@@ -35,27 +35,14 @@ export function useTerminals(
       return next;
     });
   }, []);
-  function prepare(id: string, action: () => void) {
-    if (locked) return;
-    void change(async () => {
-      const editor = editors.get(id);
-      if (
-        !(await editors.get("app")?.flush()) ||
-        (editor && !(await editor.flush()))
-      )
-        throw new Error("请先保存工作区配置，再启动终端");
-      action();
-    });
-  }
   function addTerminal() {
     if (!current || locked) return;
     const id = current.id;
-    prepare(id, () => {
-      dispatch({
-        type: "terminal",
-        id,
-        target: `terminal:${uuid()}`,
-      });
+
+    dispatch({
+      type: "terminal",
+      id,
+      target: `terminal:${uuid()}`,
     });
   }
   function closeTerminal(target: TerminalTarget) {
@@ -76,5 +63,5 @@ export function useTerminals(
       dispatch({ type: "close", id, target });
     });
   }
-  return { terminals, update, prepare, addTerminal, closeTerminal };
+  return { terminals, update, addTerminal, closeTerminal };
 }

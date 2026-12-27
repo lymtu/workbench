@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
+import { Button } from "@/components/ui/button";
 import { WorkspaceService } from "../../../bindings/workbench/internal/desktop";
 import { connect } from "./transport";
 
@@ -173,8 +174,9 @@ export function TerminalScreen({
             {gap > 0n && "输出已截断 " + gap.toString() + " 字节。"}
             {warning}
           </span>
-          <button
-            className="button shrink-0"
+          <Button
+            variant="outline"
+            size="sm"
             onClick={() => {
               setGap(0n);
               setWarning("");
@@ -182,7 +184,7 @@ export function TerminalScreen({
             }}
           >
             知道了
-          </button>
+          </Button>
         </div>
       )}
       <div className="flex-1 min-h-0 pl-4 py-3 pr-1 overflow-hidden">

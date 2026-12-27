@@ -8,6 +8,9 @@ import {
   RefreshCw,
   PanelsTopLeft,
 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 import { WorkspaceService as api } from "../../../bindings/workbench/internal/desktop";
 import { ServiceRows } from "../service/ServiceControls";
 import { usePanel, type PanelItem } from "./usePanel";
@@ -40,13 +43,14 @@ function WorkspaceRow({
   return (
     <li>
       <div className="flex items-center gap-1">
-        <button
-          className="row min-w-0 py-2"
+        <Button
+          variant="ghost"
+          className="h-9 min-w-0 flex-1 justify-start has-[>svg]:px-2"
           title={name}
           aria-label={name}
           onClick={open}
         >
-          <Folder size={16} />
+          <Folder className="size-4 text-muted" />
           <span className="truncate font-medium">{name}</span>
           <span className="ml-auto" />
           {issue && (
@@ -58,23 +62,31 @@ function WorkspaceRow({
               />
             </span>
           )}
-          <span
-            className={
-              "shrink-0 text-xs tabular-nums " +
-              (running ? "text-success" : "text-muted")
-            }
+          <Badge
+            variant="secondary"
+            className={cn(
+              "tabular-nums font-normal text-muted",
+              running > 0 && "bg-success/10 text-success",
+            )}
           >
             {book.snapshot ? running + " 运行中" : "—"}
-          </span>
-        </button>
-        <button
-          className="icon size-7"
+          </Badge>
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="text-muted"
           aria-label={(expanded ? "收起 " : "展开 ") + name}
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
         >
-          <ChevronRight size={15} className={expanded ? "rotate-90" : ""} />
-        </button>
+          <ChevronRight
+            className={cn(
+              "size-3.5 transition-transform motion-reduce:transition-none",
+              expanded && "rotate-90",
+            )}
+          />
+        </Button>
       </div>
       {expanded && (
         <div className="ml-[17px] pl-1.5 border-l mb-2 pr-0.5">
@@ -111,18 +123,22 @@ export default function Panel() {
     <main className="flex h-screen flex-col overflow-hidden">
       <header className="bar justify-between pl-4 pr-2 bg-panel">
         <h1 className="flex items-center gap-2 font-semibold">
-          <Layers size={16} className="text-accent" />
+          <Layers className="size-5 rounded-md bg-primary p-0.5 text-primary-foreground" />
           Workbench
         </h1>
-        <button
-          className="icon size-7"
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="text-muted"
           title="刷新"
           aria-label="刷新"
           disabled={loading}
           onClick={refresh}
         >
-          <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-        </button>
+          <RefreshCw
+            className={cn("size-3.5", loading && "motion-safe:animate-spin")}
+          />
+        </Button>
       </header>
       <div className="flex flex-1 min-h-0 flex-col overflow-auto">
         {(actionError || error) && (
@@ -139,7 +155,7 @@ export default function Panel() {
             请在主面板添加工作区
           </div>
         )}
-        <ul className="px-2 py-2">
+        <ul className="p-2 space-y-0.5">
           {items?.map((item) => (
             <WorkspaceRow
               key={item.id}
@@ -151,20 +167,23 @@ export default function Panel() {
         </ul>
       </div>
       <footer className="border-t flex items-center justify-between px-2 py-1.5 bg-panel">
-        <button
-          className="row w-auto mb-0"
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={() => act(() => api.ShowMain(""))}
         >
           <PanelsTopLeft size={14} />
           打开主面板
-        </button>
-        <button
-          className="row w-auto mb-0 text-muted"
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="text-muted hover:text-danger"
           onClick={() => act(() => api.Quit())}
         >
           <Power size={14} />
           退出 Workbench
-        </button>
+        </Button>
       </footer>
     </main>
   );

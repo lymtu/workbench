@@ -1,44 +1,87 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 
 @theme {
-  --color-surface: #fff;
-  --color-panel: #f8f8fb;
-  --color-rail: #f0f0f5;
-  --color-line: #e5e5ec;
-  --color-muted: #686977;
-  --color-ink: #23242c;
-  --color-accent: #5849c4;
-  --color-selected: #e8e6fa;
-  --color-danger: #b83542;
-  --color-warning: #a35709;
-  --color-success: #259669;
+  --font-sans: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.5;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.4;
+  --radius-md: 0.4375rem;
+  --radius-lg: 0.625rem;
+  --color-surface: #ffffff;
+  --color-panel: #f8f8f7;
+  --color-rail: #eeedeb;
+  --color-line: #e6e5e2;
+  --color-input: #d7d6d3;
+  --color-muted: #6d6b72;
+  --color-ink: #242328;
+  --color-accent: #5148bc;
+  --color-primary: #554bc5;
+  --color-primary-foreground: #fff;
+  --color-selected: #e9e8fb;
+  --color-danger: #bb3047;
+  --color-destructive: #bc3148;
+  --color-warning: #9f560d;
+  --color-success: #117953;
 }
+
+@theme inline {
+  --color-background: var(--color-surface);
+  --color-foreground: var(--color-ink);
+  --color-card: var(--color-surface);
+  --color-card-foreground: var(--color-ink);
+  --color-popover: var(--color-surface);
+  --color-popover-foreground: var(--color-ink);
+  --color-secondary: var(--color-rail);
+  --color-secondary-foreground: var(--color-ink);
+  --color-muted-foreground: var(--color-muted);
+  --color-accent-foreground: var(--color-ink);
+  --color-border: var(--color-line);
+  --color-ring: var(--color-accent);
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-surface: #1b1c20;
-    --color-panel: #17181c;
-    --color-rail: #131417;
-    --color-line: #303138;
-    --color-muted: #a7a8b5;
-    --color-ink: #ededf2;
-    --color-accent: #bcb5ff;
-    --color-selected: #353252;
-    --color-danger: #ff9097;
-    --color-warning: #ebb475;
-    --color-success: #51c694;
+    --color-surface: #222225;
+    --color-panel: #1b1b1d;
+    --color-rail: #303033;
+    --color-line: #3a393e;
+    --color-input: #505055;
+    --color-muted: #afadb5;
+    --color-ink: #f2f1f3;
+    --color-accent: #b9b4ff;
+    --color-primary: #b9b4ff;
+    --color-primary-foreground: #211d49;
+    --color-selected: #3a365a;
+    --color-danger: #ff98a7;
+    --color-destructive: #c3344c;
+    --color-warning: #efb674;
+    --color-success: #6bd8a6;
   }
 }
+
 @layer base {
   * {
     @apply border-line;
   }
   body {
     color-scheme: light dark;
-    font:
-      13px/1.55 -apple-system,
-      BlinkMacSystemFont,
-      sans-serif;
-    @apply text-ink bg-surface select-none;
+    @apply font-sans text-sm text-ink bg-surface select-none antialiased;
+  }
+  :is(button, a, input, textarea, select, [role="tab"]) {
+    --wails-draggable: no-drag;
+  }
+  input,
+  textarea {
+    @apply select-text;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-slot] {
+      transition-duration: 0s !important;
+      animation-duration: 0s !important;
+    }
   }
   svg {
     flex-shrink: 0;
@@ -60,54 +103,21 @@
   .bar {
     @apply flex h-11 shrink-0 items-center border-b;
   }
-  .icon,
-  .row,
-  .button {
-    @apply inline-flex items-center justify-center rounded-md transition-colors;
-  }
-  .icon {
-    @apply text-muted shrink-0;
-  }
   .row {
-    @apply flex w-full justify-start gap-2 px-2.5 py-1.5 mb-0.5;
+    @apply flex w-full items-center justify-start gap-2 px-2.5 py-1.5 mb-0.5 rounded-md transition-colors;
   }
   .row svg:first-child {
     @apply text-muted;
   }
-  .icon:enabled:hover,
-  .row:enabled:hover,
-  .button:enabled:hover {
+  .row:enabled:hover {
     @apply bg-rail;
   }
   .row[aria-current="true"],
-  nav .icon[aria-expanded="true"],
-  nav .icon[aria-expanded="true"]:hover,
   .row[aria-current="true"]:enabled:hover {
     @apply bg-selected font-medium;
   }
-  nav .icon[aria-expanded="true"],
   .row[aria-current="true"] svg:first-child {
     @apply text-accent;
-  }
-  .button {
-    @apply border px-3 h-8 gap-2 font-medium shadow-xs bg-surface;
-  }
-  .button.primary,
-  .button.destructive {
-    @apply text-white border-black/10;
-    background: #6656d9;
-  }
-  .button.primary {
-    @apply h-9 px-4;
-  }
-  .button.destructive {
-    background: #bf3947;
-  }
-  .button.primary:enabled:hover {
-    background: #5848c7;
-  }
-  .button.destructive:enabled:hover {
-    background: #ae2735;
   }
 }
 .illustration {
@@ -163,15 +173,4 @@
   transform: skew(-10deg);
   background: linear-gradient(#ad9fff, #8474e9);
   box-shadow: inset 0 1px #ffffff70;
-}
-@layer components {
-  .field {
-    @apply min-w-0 w-full font-mono bg-panel border rounded-md px-3 py-2 focus:outline-accent;
-  }
-  input[type="checkbox"] {
-    @apply accent-accent;
-  }
-  fieldset:disabled button {
-    @apply cursor-default;
-  }
 }

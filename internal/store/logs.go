@@ -47,8 +47,8 @@ func (s *Store) LogLimits(ctx context.Context) (LogLimits, error) {
 	return c, nil
 }
 
-func (s *Store) SaveLogLimits(ctx context.Context, c LogLimits) (LogLimits, error) {
-	row := s.db.QueryRowContext(
+func saveLogLimits(ctx context.Context, tx *sql.Tx, c LogLimits) (*LogLimits, error) {
+	row := tx.QueryRowContext(
 		ctx,
 		"UPDATE log_limits SET version=version+1,days=?,max_mb=? WHERE id=1 AND version=? RETURNING version",
 		c.Days,
@@ -57,11 +57,11 @@ func (s *Store) SaveLogLimits(ctx context.Context, c LogLimits) (LogLimits, erro
 	)
 	if err := row.Scan(&c.Version); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return LogLimits{}, errors.New("服务日志设置已变更，请重新加载")
+			return nil, errors.New("服务日志设置已变更，请重新加载")
 		}
-		return LogLimits{}, fmt.Errorf("保存服务日志设置失败: %w", err)
+		return nil, fmt.Errorf("保存服务日志设置失败: %w", err)
 	}
-	return c, nil
+	return &c, nil
 }
 
 func (s *Store) PendingLogs(ctx context.Context) ([]LogRemoval, error) {

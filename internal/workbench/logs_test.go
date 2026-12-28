@@ -9,6 +9,7 @@ import (
 
 	"workbench/internal/service"
 	"workbench/internal/store"
+	"workbench/internal/workspace"
 )
 
 func TestLogRecovery(t *testing.T) {
@@ -28,9 +29,14 @@ func TestLogRecovery(t *testing.T) {
 		return db, logs
 	}
 	db, logs := open()
-	saved, err := logs.SaveLimits(ctx, store.LogLimits{Days: 10, MaxMB: 5})
-	if err != nil {
-		t.Fatal(err)
+	saved, err := SaveAppSettings(
+		ctx,
+		workspace.New(db),
+		logs,
+		store.AppSettings{LogLimits: &store.LogLimits{Days: 10, MaxMB: 5}},
+	)
+	if err != nil || saved.LogLimits == nil {
+		t.Fatal(saved, err)
 	}
 	for _, id := range []string{"first", "second"} {
 		ref := store.Reference{ID: id, Path: t.TempDir()}
@@ -62,7 +68,7 @@ func TestLogRecovery(t *testing.T) {
 	if jobs, err := db.PendingLogs(ctx); err != nil || len(jobs) > 0 {
 		t.Fatal(jobs, err)
 	}
-	if got, err := logs.Limits(ctx); err != nil || got != saved {
+	if got, err := logs.Limits(ctx); err != nil || got != *saved.LogLimits {
 		t.Fatal(got, err)
 	}
 	text, err := logs.Tail(ctx, "second", "second")

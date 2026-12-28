@@ -211,7 +211,7 @@ export function WorkspaceView() {
       </nav>
       {settings && (
         <Settings
-          shell={appShell}
+          settings={appShell}
           disabled={busy || locked}
           back={() => setSettings(false)}
           exitError={exitError}

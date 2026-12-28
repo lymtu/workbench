@@ -77,13 +77,17 @@ func TestServiceConfiguration(t *testing.T) {
 		}
 	}
 	checkShell("/bin/sh")
-	if _, err := r.SaveAppShell(ctx, store.Config{Shell: "sh"}); err == nil {
+	saveShell := func(shell string) error {
+		_, err := r.SaveAppSettings(ctx, store.AppSettings{AppShell: &store.Config{Shell: shell}})
+		return err
+	}
+	if err := saveShell("sh"); err == nil {
 		t.Fatal("relative shell accepted")
 	}
-	if _, err := r.SaveAppShell(ctx, store.Config{Shell: "/bin/zsh"}); err != nil {
+	if err := saveShell("/bin/zsh"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.SaveAppShell(ctx, store.Config{}); err == nil {
+	if err := saveShell(""); err == nil {
 		t.Fatal("stale app shell accepted")
 	}
 	checkShell("/bin/zsh")

@@ -6,6 +6,7 @@ import (
 
 	"workbench/internal/service"
 	"workbench/internal/store"
+	"workbench/internal/workbench"
 )
 
 func (s *WorkspaceService) ChooseServiceDirectory() (string, error) {
@@ -17,9 +18,16 @@ func (s *WorkspaceService) AppShell(ctx context.Context) (Config, error) {
 	return Config(cfg), err
 }
 
-func (s *WorkspaceService) SaveAppShell(ctx context.Context, c Config) (Config, error) {
-	cfg, err := s.registry.SaveAppShell(ctx, store.Config(c))
-	return Config(cfg), err
+func (s *WorkspaceService) SaveAppSettings(
+	ctx context.Context,
+	update store.AppSettings,
+) (store.AppSettings, error) {
+	return workbench.SaveAppSettings(
+		ctx,
+		s.registry,
+		s.logs,
+		update,
+	)
 }
 
 func (s *WorkspaceService) Services(ctx context.Context, id string) (store.Services, error) {

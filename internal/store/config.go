@@ -12,6 +12,36 @@ type Config struct {
 	Shell   string `json:"shell"`
 }
 
+// AppSettings 只包含本次保存的设置，nil 表示保持原值和版本。
+type AppSettings struct {
+	AppShell  *Config    `json:"appShell"`
+	LogLimits *LogLimits `json:"logLimits"`
+}
+
+func (s *Store) SaveAppSettings(ctx context.Context, update AppSettings) (AppSettings, error) {
+	if update.AppShell == nil && update.LogLimits == nil {
+		return AppSettings{}, errors.New("没有要保存的应用设置")
+	}
+	var saved AppSettings
+	err := s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var err error
+		if update.AppShell != nil {
+			saved.AppShell, err = saveAppShell(ctx, tx, *update.AppShell)
+			if err != nil {
+				return err
+			}
+		}
+		if update.LogLimits != nil {
+			saved.LogLimits, err = saveLogLimits(ctx, tx, *update.LogLimits)
+		}
+		return err
+	})
+	if err != nil {
+		return AppSettings{}, err
+	}
+	return saved, nil
+}
+
 func (s *Store) Config(ctx context.Context, id string) (Config, error) {
 	var c Config
 	row := s.db.QueryRowContext(ctx, "SELECT config_version,shell FROM workspaces WHERE id=?", id)

@@ -1,12 +1,11 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollText } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { WorkspaceService as api } from "../../../bindings/workbench/internal/desktop";
 import type { LogLimits } from "../../../bindings/workbench/internal/store";
 import { Events } from "../../runtime";
-import type { Editors } from "./useExitFlush";
-import { useManualSave } from "./useConfig";
+import { useDraft, type useManualSave } from "./useConfig";
 
 type Fields = Pick<LogLimits, "days" | "maxMB">;
 function check({ days, maxMB }: Fields) {
@@ -27,28 +26,17 @@ function validate(limits: LogLimits) {
   return limits;
 }
 
-export function useLogLimits(editors: Editors) {
-  const limits = useManualSave<LogLimits, Fields>({
+export function useLogLimits(writer: ReturnType<typeof useManualSave>) {
+  return useDraft<LogLimits, Fields>({
+    writer,
     visible: true,
     initial: { days: 0, maxMB: 0 },
     read: async () => validate(await api.LogLimits()),
-    write: async ({ version }, fields) =>
-      validate(await api.SaveLogLimits({ version, ...fields })),
     fields: ({ days, maxMB }) => ({ days, maxMB }),
     matches: (saved, value) =>
       saved.days === value.days && saved.maxMB === value.maxMB,
     check,
   });
-  useLayoutEffect(() => {
-    editors.set("logs", {
-      name: "应用日志保留设置",
-      flush: limits.flush,
-    });
-    return () => {
-      editors.delete("logs");
-    };
-  }, [editors, limits.flush]);
-  return { ...limits, invalid: limits.ready && !!check(limits.draft) };
 }
 
 export function LogFields({

@@ -4,15 +4,21 @@
 
 [配置校验](../../internal/workspace/services.go) 要求启动命令非空。启用自动重启时，重试次数为 1–100，间隔为 1–86400 秒。工作目录留空时取工作区根目录，也可填写绝对路径或相对根目录的路径。保存时检查目录并解析符号链接，真实路径在工作区内时保存相对路径。启动时重新解析并检查目录。
 
+## 应用设置
+
+`AppShell()` 和 `LogLimits()` 分别读取应用默认 Shell 和全局日志限制。两项各自维护版本，点击保存时通过 `SaveAppSettings(update)` 一次提交。修改项携带完整配置和原版本，未修改项传 `null`，两项都为空时拒绝保存。将 `appShell.shell` 设为空字符串可清除默认 Shell。
+
+任一项校验失败、版本冲突或事务失败时，两项都保持原值，不清理日志。成功时只返回已提交项的新值和递增一次的版本，未提交项为 `null`。
+
 ## 日志设置
 
 服务的 `saveLogs` 默认关闭，修改在下次启动时生效。程序回显的密钥等敏感信息也可能进入[服务日志](service-runtime.md#可选日志)。
 
-`LogLimits()` 与 `SaveLogLimits(config)` 管理全局日志设置，使用独立的配置版本。默认保留 7 天，每个服务最多占用 100 MB。可设 1–3650 天和 1–10240 MB。保存后立即应用新限制并清理历史，清理失败时设置仍然生效，另行报告[清理警告](workspace.md)。
+全局日志默认保留 7 天，每个服务最多占用 100 MB。可设 1–3650 天和 1–10240 MB。仅在提交包含日志限制且保存成功后立即应用新限制并清理历史，清理失败时设置仍然生效，另行报告[清理警告](workspace.md)。
 
 ## 启动参数
 
-[ResolveService](../../internal/workspace/launch.go) 按服务、工作区、应用的顺序选用首个非空 Shell。均为空时取工作台进程的 `SHELL`，缺省为 `/bin/zsh`。显式指定的 Shell 必须是绝对路径且可执行。`AppShell()` 与 `SaveAppShell(config)` 管理应用默认 Shell，使用独立的配置版本。
+[ResolveService](../../internal/workspace/launch.go) 按服务、工作区、应用的顺序选用首个非空 Shell。均为空时取工作台进程的 `SHELL`，缺省为 `/bin/zsh`。显式指定的 Shell 必须是绝对路径且可执行。
 
 [终端](terminal.md)继承工作台进程环境。服务依次应用工作区文件、工作区手填变量、服务文件、服务手填变量，后者覆盖前者。文件按配置顺序加载。工作区文件相对工作区根目录解析，服务文件相对服务工作目录解析。不会搜索未指定的文件，也不会修改工作台进程环境。
 
@@ -28,4 +34,4 @@
 
 ## 验证
 
-运行 `go test -race ./internal/store ./internal/workspace`。测试使用临时目录与模拟凭据，覆盖路径重定位、Shell 覆盖、文件优先级、敏感值保留、授权失败、事务回滚、清理重试与过期标签。实际的 Keychain 授权和 Finder 启动时的环境需用签名应用另行验证。
+运行 `go test -race ./internal/store ./internal/workspace ./internal/workbench ./internal/desktop`。测试使用临时目录与模拟凭据，覆盖路径重定位、Shell 覆盖、文件优先级、敏感值保留、授权失败、事务回滚、清理重试与过期标签。实际的 Keychain 授权和 Finder 启动时的环境需用签名应用另行验证。

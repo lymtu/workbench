@@ -108,8 +108,8 @@ export function RetryLogCleanup(): $CancellablePromise<string> {
     return $Call.ByID(921901083);
 }
 
-export function SaveAppShell(c: $models.Config): $CancellablePromise<$models.Config> {
-    return $Call.ByID(1289425167, c);
+export function SaveAppSettings(update: store$0.AppSettings): $CancellablePromise<store$0.AppSettings> {
+    return $Call.ByID(1270432614, update);
 }
 
 export function SaveConfig(id: string, c: $models.Config): $CancellablePromise<$models.Config> {
@@ -118,10 +118,6 @@ export function SaveConfig(id: string, c: $models.Config): $CancellablePromise<$
 
 export function SaveLayout(l: $models.Layout): $CancellablePromise<void> {
     return $Call.ByID(1447663094, l);
-}
-
-export function SaveLogLimits(c: store$0.LogLimits): $CancellablePromise<store$0.LogLimits> {
-    return $Call.ByID(2982924870, c);
 }
 
 export function SaveServices(id: string, c: store$0.Services): $CancellablePromise<store$0.Services> {

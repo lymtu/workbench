@@ -125,3 +125,43 @@ func TestTerminalLayout(t *testing.T) {
 		t.Fatalf("layout %+v, %v", got, err)
 	}
 }
+
+func TestSaveAppSettings(t *testing.T) {
+	ctx := t.Context()
+	r, _ := newTestWorkspace(t)
+	file := filepath.Join(t.TempDir(), "script")
+	if err := os.WriteFile(file, []byte("text"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	update := store.AppSettings{
+		AppShell:  &store.Config{Shell: file},
+		LogLimits: &store.LogLimits{Days: 4, MaxMB: 50},
+	}
+	if got, err := r.SaveAppSettings(ctx, update); err == nil || got != (store.AppSettings{}) {
+		t.Fatalf("non-executable shell returned %+v, %v", got, err)
+	}
+	logs, err := r.SaveAppSettings(ctx, store.AppSettings{LogLimits: update.LogLimits})
+	if err != nil || logs.AppShell != nil {
+		t.Fatalf("log update returned %+v, %v", logs, err)
+	}
+	want := store.LogLimits{Version: 1, Days: 4, MaxMB: 50}
+	if logs.LogLimits == nil || *logs.LogLimits != want {
+		t.Fatalf("saved limits %+v", logs.LogLimits)
+	}
+	for _, cfg := range []store.Config{{Shell: "/bin/sh"}, {Version: 1}} {
+		saved, err := r.SaveAppSettings(ctx, store.AppSettings{AppShell: &cfg})
+		if err != nil || saved.LogLimits != nil {
+			t.Fatalf("shell update returned %+v, %v", saved, err)
+		}
+		cfg.Version++
+		if saved.AppShell == nil || *saved.AppShell != cfg {
+			t.Fatalf("saved shell %+v, want %+v", saved.AppShell, cfg)
+		}
+		if got, err := r.AppShell(ctx); err != nil || got != cfg {
+			t.Fatalf("read shell %+v, %v", got, err)
+		}
+	}
+	if got, err := r.store.LogLimits(ctx); err != nil || got != want {
+		t.Fatalf("limits after shell changes %+v, %v", got, err)
+	}
+}

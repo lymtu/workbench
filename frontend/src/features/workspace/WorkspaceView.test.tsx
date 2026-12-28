@@ -16,6 +16,7 @@ import type {
 import type {
   Services,
   LogLimits,
+  AppSettings,
 } from "../../../bindings/workbench/internal/store";
 import type {
   Snapshot,
@@ -25,12 +26,11 @@ import { WorkspaceView } from "./WorkspaceView";
 
 const service = vi.hoisted(() => ({
   LogLimits: vi.fn<() => Promise<LogLimits>>(),
-  SaveLogLimits: vi.fn<(value: LogLimits) => Promise<LogLimits>>(),
+  SaveAppSettings: vi.fn<(value: AppSettings) => Promise<AppSettings>>(),
   LogWarning: vi.fn<() => Promise<string>>(),
   RetryLogCleanup: vi.fn<() => Promise<string>>(),
   ServiceLog: vi.fn<(workspace: string, id: string) => Promise<string>>(),
   AppShell: vi.fn<() => Promise<Config>>(),
-  SaveAppShell: vi.fn<(c: Config) => Promise<Config>>(),
   Services: vi.fn<(id: string) => Promise<Services>>(),
   SaveServices: vi.fn<(id: string, c: Services) => Promise<Services>>(),
   ServiceStates: vi.fn<(id: string) => Promise<Snapshot>>(),
@@ -83,10 +83,12 @@ function exit(data = "1") {
 }
 beforeEach(() => {
   service.LogLimits.mockResolvedValue({ version: 0, days: 7, maxMB: 100 });
-  service.SaveLogLimits.mockImplementation(async (c) => ({
-    ...c,
-    version: c.version + 1,
-  }));
+  service.SaveAppSettings.mockImplementation(
+    async ({ appShell, logLimits }) => ({
+      appShell: appShell && { ...appShell, version: appShell.version + 1 },
+      logLimits: logLimits && { ...logLimits, version: logLimits.version + 1 },
+    }),
+  );
   service.LogWarning.mockResolvedValue("");
   service.AppShell.mockResolvedValue({ version: 0, shell: "" });
   service.Services.mockResolvedValue({
@@ -644,7 +646,7 @@ it("新建终端不提交应用草稿，保留预览，切换工作区后复用�
   click("返回工作区");
   await newShell();
   const terminal = await screen.findByLabelText("run-a");
-  expect(service.SaveAppShell).not.toHaveBeenCalled();
+  expect(service.SaveAppSettings).not.toHaveBeenCalled();
   expect(service.SaveConfig).not.toHaveBeenCalled();
   const target = service.OpenTerminal.mock.calls[0][1];
   expect(target).toMatch(/^terminal:/);
@@ -746,7 +748,7 @@ it("无效应用草稿不阻止启动，失败可在原标签重试，取消退�
   fill("应用默认 Shell", "relative");
   click("返回工作区");
   await newShell();
-  expect(service.SaveAppShell).not.toHaveBeenCalled();
+  expect(service.SaveAppSettings).not.toHaveBeenCalled();
   await screen.findByText(/Shell 不可用/);
   click("重试启动");
   const terminal = await screen.findByLabelText("retried");
@@ -970,7 +972,7 @@ it("仅填命令创建服务，保存中禁用编辑，复用新 ID，启动不�
   fill("应用默认 Shell", "/bin/zsh");
   click("返回工作区");
   await act(async () => click("启动"));
-  expect(service.SaveAppShell).not.toHaveBeenCalled();
+  expect(service.SaveAppSettings).not.toHaveBeenCalled();
   expect(service.SaveServices).toHaveBeenCalledTimes(2);
   expect(service.StartService).toHaveBeenCalledWith(a.id, serviceID);
 });
@@ -1018,7 +1020,7 @@ it("编辑运行中的服务只在保存后生效，不触发重启，取消和�
   await act(async () => click("停止"));
   expect(service.StopService).toHaveBeenCalledWith(a.id, serviceID);
   expect(service.SaveServices).toHaveBeenCalledTimes(1);
-  expect(service.SaveAppShell).not.toHaveBeenCalled();
+  expect(service.SaveAppSettings).not.toHaveBeenCalled();
   screen.getByRole("button", { name: "编辑服务 pnpm start" });
 });
 
@@ -1432,12 +1434,12 @@ it("布局恢复前的简览选择保留，主面板重新显示时校准服务�
 it("应用设置保存中切换工作区，失败后仍可返回重试，不改工作区 Shell", async () => {
   service.List.mockResolvedValue([a, b]);
   let fail = () => {};
-  service.SaveAppShell.mockImplementationOnce(
+  service.SaveAppSettings.mockImplementationOnce(
     () =>
       new Promise((_, reject) => {
         fail = () => reject(new Error("不可执行"));
       }),
-  ).mockResolvedValueOnce({ version: 1, shell: "/bin/sh" });
+  );
   render(<WorkspaceView />);
   await screen.findByText(a.path);
   click("应用设置");
@@ -1452,8 +1454,10 @@ it("应用设置保存中切换工作区，失败后仍可返回重试，不改�
   screen.getByText(/不可执行/);
   screen.getByDisplayValue("/bin/sh");
   await act(async () => click("保存"));
-  expect(service.SaveAppShell.mock.calls).toEqual(
-    Array(2).fill([{ version: 0, shell: "/bin/sh" }]),
+  expect(service.SaveAppSettings.mock.calls).toEqual(
+    Array(2).fill([
+      { appShell: { version: 0, shell: "/bin/sh" }, logLimits: null },
+    ]),
   );
   click("返回工作区");
   screen.getByText(b.path);
@@ -1463,10 +1467,6 @@ it("应用设置保存中切换工作区，失败后仍可返回重试，不改�
 
 it("没有工作区也可从菜单打开独立应用设置，选择器取消保留路径，隐藏不提交", async () => {
   service.List.mockResolvedValue([]);
-  service.SaveAppShell.mockImplementation(async (c) => ({
-    ...c,
-    version: c.version + 1,
-  }));
   render(<WorkspaceView />);
   await screen.findByText("选择目录");
   await act(async () => handlers.get("desktop:settings")?.({ data: null }));
@@ -1477,13 +1477,12 @@ it("没有工作区也可从菜单打开独立应用设置，选择器取消保�
   await act(async () => click("选择应用默认 Shell"));
   screen.getByDisplayValue("/bin/sh");
   await act(async () => handlers.get("desktop:hide")?.({ data: null }));
-  expect(service.SaveAppShell).not.toHaveBeenCalled();
+  expect(service.SaveAppSettings).not.toHaveBeenCalled();
   await act(async () => click("保存"));
-  expect(service.SaveAppShell).toHaveBeenCalledWith({
-    version: 0,
-    shell: "/bin/sh",
+  expect(service.SaveAppSettings).toHaveBeenCalledWith({
+    appShell: { version: 0, shell: "/bin/sh" },
+    logLimits: null,
   });
-  expect(service.SaveLogLimits).not.toHaveBeenCalled();
   click("返回工作区");
   expect(screen.queryByLabelText("应用默认 Shell")).toBeNull();
 });
@@ -1582,7 +1581,7 @@ it("历史日志仅按需展示纯文本，切换工作区忽略旧读取，失�
 
 it("应用日志限制拒绝非法值，退出不提交，显式保存失败保留编辑并按版本重试", async () => {
   service.List.mockResolvedValue([a]);
-  service.SaveLogLimits.mockRejectedValueOnce(new Error("无法保存策略"));
+  service.SaveAppSettings.mockRejectedValueOnce(new Error("无法保存策略"));
   render(<WorkspaceView />);
   await screen.findByText(a.path);
   click("应用设置");
@@ -1595,30 +1594,28 @@ it("应用日志限制拒绝非法值，退出不提交，显式保存失败保�
   ).toBe(true);
   await act(async () => exit());
   expect(service.FinishFlush).toHaveBeenCalledWith("1", false);
-  expect(service.SaveLogLimits).not.toHaveBeenCalled();
+  expect(service.SaveAppSettings).not.toHaveBeenCalled();
   fill("保留天数", "14");
   fill("单服务容量（MB）", "120");
   await act(async () => exit("2"));
   expect(service.FinishFlush).toHaveBeenCalledWith("2", false);
-  expect(service.SaveLogLimits).not.toHaveBeenCalled();
+  expect(service.SaveAppSettings).not.toHaveBeenCalled();
   await act(async () => click("保存"));
   screen.getByText(/无法保存策略/);
   await act(async () => click("保存"));
-  expect(service.SaveLogLimits.mock.calls).toEqual(
+  expect(service.SaveAppSettings.mock.calls).toEqual(
     Array(2).fill([
       {
-        days: 14,
-        maxMB: 120,
-        version: 0,
+        appShell: null,
+        logLimits: { days: 14, maxMB: 120, version: 0 },
       },
     ]),
   );
   fill("保留天数", "20");
   await act(async () => click("保存"));
-  expect(service.SaveLogLimits).toHaveBeenLastCalledWith({
-    days: 20,
-    maxMB: 120,
-    version: 1,
+  expect(service.SaveAppSettings).toHaveBeenLastCalledWith({
+    appShell: null,
+    logLimits: { days: 20, maxMB: 120, version: 1 },
   });
 });
 
@@ -1659,21 +1656,21 @@ it("日志限制暂停、失焦和切换不触发写入，取消恢复上次保�
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000);
     });
-    expect(service.SaveLogLimits).not.toHaveBeenCalled();
+    expect(service.SaveAppSettings).not.toHaveBeenCalled();
   } finally {
     vi.useRealTimers();
   }
   fireEvent.change(days, { target: { value: "14" } });
   await act(async () => fireEvent.blur(days));
   click("返回工作区");
-  expect(service.SaveLogLimits).not.toHaveBeenCalled();
+  expect(service.SaveAppSettings).not.toHaveBeenCalled();
   click("应用设置");
   screen.getByDisplayValue("14");
   fill("单服务容量（MB）", "150");
   await act(async () => click("取消"));
   screen.getByDisplayValue("7");
   screen.getByDisplayValue("100");
-  expect(service.SaveLogLimits).not.toHaveBeenCalled();
+  expect(service.SaveAppSettings).not.toHaveBeenCalled();
 });
 
 vi.mock("../vcs/VCSPage", () => ({

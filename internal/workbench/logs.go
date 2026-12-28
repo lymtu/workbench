@@ -9,6 +9,7 @@ import (
 	"workbench/internal/logstore"
 	"workbench/internal/service"
 	"workbench/internal/store"
+	"workbench/internal/workspace"
 )
 
 type LogOptions struct {
@@ -67,19 +68,28 @@ func (l *Logs) Limits(ctx context.Context) (store.LogLimits, error) {
 	return l.db.LogLimits(ctx)
 }
 
-func (l *Logs) SaveLimits(ctx context.Context, c store.LogLimits) (store.LogLimits, error) {
-	limits := policy(c)
-	if err := limits.Validate(); err != nil {
-		return store.LogLimits{}, err
+// SaveAppSettings 在提交包含日志限制的设置时，与日志清理串行执行。
+func SaveAppSettings(
+	ctx context.Context,
+	registry *workspace.Registry,
+	logs *Logs,
+	update store.AppSettings,
+) (store.AppSettings, error) {
+	if update.LogLimits == nil {
+		return registry.SaveAppSettings(ctx, update)
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	saved, err := l.db.SaveLogLimits(ctx, c)
+	limits := policy(*update.LogLimits)
+	if err := limits.Validate(); err != nil {
+		return store.AppSettings{}, err
+	}
+	logs.mu.Lock()
+	defer logs.mu.Unlock()
+	saved, err := registry.SaveAppSettings(ctx, update)
 	if err != nil {
-		return store.LogLimits{}, err
+		return store.AppSettings{}, err
 	}
 	// 设置已经提交。清理警告另行报告，不让界面以旧版本重放保存。
-	l.publish(l.cleanup(context.WithoutCancel(ctx), limits, true))
+	logs.publish(logs.cleanup(context.WithoutCancel(ctx), limits, true))
 	return saved, nil
 }
 

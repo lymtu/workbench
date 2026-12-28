@@ -59,11 +59,13 @@ func (r *Registry) AppShell(ctx context.Context) (store.Config, error) {
 	return r.store.AppShell(ctx)
 }
 
-func (r *Registry) SaveAppShell(ctx context.Context, c store.Config) (store.Config, error) {
-	if err := validateShell(c.Shell); err != nil {
-		return store.Config{}, err
+func (r *Registry) SaveAppSettings(ctx context.Context, update store.AppSettings) (store.AppSettings, error) {
+	if update.AppShell != nil {
+		if err := validateShell(update.AppShell.Shell); err != nil {
+			return store.AppSettings{}, err
+		}
 	}
-	return r.store.SaveAppShell(ctx, c)
+	return r.store.SaveAppSettings(ctx, update)
 }
 
 func validateShell(shell string) error {

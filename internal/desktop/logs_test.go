@@ -131,15 +131,12 @@ func TestLogCleanupRetry(t *testing.T) {
 	}
 }
 
-func TestLogSettings(t *testing.T) {
+func TestSaveAppSettings(t *testing.T) {
 	h := newHarness(t)
 	ctx := t.Context()
 	c, err := h.LogLimits(ctx)
 	if err != nil || c != (store.LogLimits{Days: 7, MaxMB: 100}) {
 		t.Fatal(c, err)
-	}
-	if _, err := h.SaveLogLimits(ctx, store.LogLimits{Days: 0, MaxMB: 10}); err == nil {
-		t.Fatal("invalid limits accepted")
 	}
 	w := h.add(t)
 	svc := store.Service{Command: "echo saved", SaveLogs: true}
@@ -163,17 +160,79 @@ func TestLogSettings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	saved, err := h.SaveLogLimits(ctx, store.LogLimits{Days: 1, MaxMB: 1})
-	if err != nil || saved.Version != 1 {
-		t.Fatal(saved, err)
+	shell := store.Config{Shell: "/bin/sh"}
+	limits := store.LogLimits{Days: 1, MaxMB: 1}
+	stale := limits
+	stale.Version++
+	for _, invalid := range []store.LogLimits{{MaxMB: 10}, stale} {
+		update := store.AppSettings{AppShell: &shell, LogLimits: &invalid}
+		if saved, err := h.SaveAppSettings(ctx, update); err == nil || saved != (store.AppSettings{}) {
+			t.Fatal("invalid or stale limits accepted", saved, err)
+		}
+		if got, err := h.AppShell(ctx); err != nil || got != (Config{}) {
+			t.Fatal("shell changed despite failed save", got, err)
+		}
+		if got, err := h.LogLimits(ctx); err != nil || got != c {
+			t.Fatal("limits changed despite failed save", got, err)
+		}
+		for _, entry := range entries {
+			if _, err := os.Stat(filepath.Join(root, entry.Name())); err != nil {
+				t.Fatal("log lost despite failed save", err)
+			}
+		}
+	}
+	saved, err := h.SaveAppSettings(ctx, store.AppSettings{AppShell: &shell, LogLimits: &limits})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.AppShell == nil || *saved.AppShell != (store.Config{Version: 1, Shell: "/bin/sh"}) {
+		t.Fatal("unexpected shell", saved.AppShell)
+	}
+	if saved.LogLimits == nil || *saved.LogLimits != (store.LogLimits{Version: 1, Days: 1, MaxMB: 1}) {
+		t.Fatal("unexpected limits", saved.LogLimits)
 	}
 	if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
 		t.Fatal("expired logs retained", entries, err)
 	}
-	if _, err := h.SaveLogLimits(ctx, c); err == nil {
+	if _, err := h.SaveAppSettings(ctx, store.AppSettings{LogLimits: &c}); err == nil {
 		t.Fatal("stale settings accepted")
 	}
-	if got, err := h.LogLimits(ctx); err != nil || got != saved {
+	if got, err := h.LogLimits(ctx); err != nil || got != *saved.LogLimits {
+		t.Fatal(got, err)
+	}
+}
+
+func TestSaveAppSettingsCleanupWarning(t *testing.T) {
+	h := newHarness(t)
+	ctx := t.Context()
+	root := filepath.Join(h.dataDir, "logs")
+	if err := os.Symlink(t.TempDir(), root); err != nil {
+		t.Fatal(err)
+	}
+	update := store.AppSettings{AppShell: &store.Config{Shell: "/bin/sh"}}
+	if _, err := h.SaveAppSettings(ctx, update); err != nil || h.LogWarning() != "" {
+		t.Fatal("shell save triggered log cleanup", err, h.LogWarning())
+	}
+
+	update.AppShell = &store.Config{Version: 1}
+	update.LogLimits = &store.LogLimits{Days: 2, MaxMB: 5}
+	saved, err := h.SaveAppSettings(ctx, update)
+	if err != nil || h.LogWarning() == "" {
+		t.Fatal("expected successful save with cleanup warning", err, h.LogWarning())
+	}
+	if saved.AppShell == nil || saved.LogLimits == nil {
+		t.Fatal("incomplete save result", saved)
+	}
+	if err := os.Remove(root); err != nil {
+		t.Fatal(err)
+	}
+	if warning := h.RetryLogCleanup(ctx); warning != "" {
+		t.Fatal(warning)
+	}
+	if got, err := h.AppShell(ctx); err != nil || got != (Config{Version: 2}) {
+		t.Fatal(got, err)
+	}
+	if got, err := h.LogLimits(ctx); err != nil || got != (store.LogLimits{Version: 1, Days: 2, MaxMB: 5}) {
 		t.Fatal(got, err)
 	}
 }

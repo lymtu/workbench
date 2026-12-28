@@ -49,8 +49,8 @@ func (s *Store) AppShell(ctx context.Context) (Config, error) {
 	return c, nil
 }
 
-func (s *Store) SaveAppShell(ctx context.Context, c Config) (Config, error) {
-	row := s.db.QueryRowContext(
+func saveAppShell(ctx context.Context, tx *sql.Tx, c Config) (*Config, error) {
+	row := tx.QueryRowContext(
 		ctx,
 		"UPDATE app_shell SET version=version+1,shell=? WHERE id=1 AND version=? RETURNING version",
 		c.Shell,
@@ -58,11 +58,11 @@ func (s *Store) SaveAppShell(ctx context.Context, c Config) (Config, error) {
 	)
 	if err := row.Scan(&c.Version); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return Config{}, errors.New("应用 Shell 已变更，请重新加载")
+			return nil, errors.New("应用 Shell 已变更，请重新加载")
 		}
-		return Config{}, fmt.Errorf("保存应用 Shell 失败: %w", err)
+		return nil, fmt.Errorf("保存应用 Shell 失败: %w", err)
 	}
-	return c, nil
+	return &c, nil
 }
 
 func (s *Store) Services(ctx context.Context, id string) (Services, error) {

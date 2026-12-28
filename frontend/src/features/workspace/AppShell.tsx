@@ -3,40 +3,71 @@ import { ArrowLeft, SquareTerminal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Editors } from "./useExitFlush";
 import { LogFields, useLogLimits } from "./LogSettings";
-import { useConfig } from "./useConfig";
+import { WorkspaceService } from "../../../bindings/workbench/internal/desktop";
+import { useManualSave, useShellDraft } from "./useConfig";
 import { PathField } from "./PathField";
 
 export function useAppShell(editors: Editors) {
-  const shell = useConfig(null, true);
-  const limits = useLogLimits(editors);
+  const writer = useManualSave();
+  const shell = useShellDraft(writer, WorkspaceService.AppShell);
+  const limits = useLogLimits(writer);
+  const dirty = shell.dirty || limits.dirty;
+  const invalid = !!(shell.invalid || limits.invalid);
+
+  function save() {
+    if (!dirty || invalid) return Promise.resolve(false);
+    return writer.run(async () => {
+      const result = await WorkspaceService.SaveAppSettings({
+        appShell:
+          shell.dirty && shell.saved
+            ? { version: shell.saved.version, shell: shell.draft }
+            : null,
+        logLimits:
+          limits.dirty && limits.saved
+            ? { version: limits.saved.version, ...limits.draft }
+            : null,
+      });
+      // 全部校验通过后再一起更新，未提交项保留独立读取的结果。
+      shell.verify(result.appShell);
+      limits.verify(result.logLimits);
+      shell.accept(result.appShell);
+      limits.accept(result.logLimits);
+    });
+  }
+
   useLayoutEffect(() => {
     editors.set("app", {
-      name: "应用默认 Shell",
-      flush: shell.flush,
+      name: "应用设置",
+      flush: () => writer.flush(dirty),
     });
     return () => {
       editors.delete("app");
     };
-  }, [editors, shell.flush]);
-  return { ...shell, limits, dirty: shell.dirty || limits.dirty };
+  }, [editors, writer.flush, dirty]);
+  return {
+    shell,
+    limits,
+    dirty,
+    invalid,
+    save,
+    saving: writer.saving,
+    error: writer.error,
+  };
 }
 
 export function Settings({
-  shell,
+  settings,
   disabled,
   back,
   exitError,
 }: {
-  shell: ReturnType<typeof useAppShell>;
+  settings: ReturnType<typeof useAppShell>;
   disabled: boolean;
   back: () => void;
   exitError: string;
 }) {
-  const { limits } = shell;
-  const saving = shell.saving || limits.saving;
+  const { shell, limits, saving, dirty, invalid } = settings;
   const busy = disabled || saving;
-  const invalid =
-    (shell.draft && !shell.draft.startsWith("/")) || limits.invalid;
   return (
     <main className="flex flex-col flex-1 min-w-0">
       <header className="window-bar bar pl-[40px] bg-panel gap-3">
@@ -89,12 +120,17 @@ export function Settings({
       </div>
       <footer className="border-t bg-panel">
         <div className="mx-auto max-w-3xl flex items-center gap-2 px-[6%] py-3">
+          {settings.error && (
+            <p role="alert" className="text-danger text-xs break-all">
+              {settings.error}
+            </p>
+          )}
           <span role="status" className="text-xs text-muted mr-auto">
-            {saving ? "正在保存…" : shell.dirty ? "有未保存的更改" : ""}
+            {saving ? "正在保存…" : dirty ? "有未保存的更改" : ""}
           </span>
           <Button
             variant="outline"
-            disabled={busy || !shell.dirty}
+            disabled={busy || !dirty}
             onClick={() => {
               shell.reset();
               limits.reset();
@@ -103,10 +139,9 @@ export function Settings({
             取消
           </Button>
           <Button
-            disabled={busy || !shell.dirty || !!invalid}
+            disabled={busy || !dirty || invalid}
             onClick={() => {
-              void shell.save();
-              void limits.save();
+              void settings.save();
             }}
           >
             保存

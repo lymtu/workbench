@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"sync"
 	"time"
 
@@ -19,14 +18,19 @@ type tab struct {
 	target    string
 }
 
-type Task interface {
+// Task 只保存确认时的标识和标题。
+type Task struct {
+	id    string
+	title string
+}
+
+func (t Task) ID() string    { return t.id }
+func (t Task) Title() string { return t.title }
+
+type Session interface {
 	ID() string
 	Title() string
 	Stop(context.Context) error
-}
-
-type Session interface {
-	Task
 	Busy() bool
 	Done() <-chan struct{}
 	Write(context.Context, []byte) error
@@ -119,7 +123,7 @@ func (s *Sessions) Close(
 	if current := s.tabs[key]; current == nil || current.ID() != runID {
 		return false, errors.New("终端会话已更改")
 	}
-	if err := stop(ctx, session); err != nil {
+	if err := stop(ctx, session.Title(), session.Stop); err != nil {
 		return false, err
 	}
 	delete(s.tabs, key)
@@ -129,10 +133,6 @@ func (s *Sessions) Close(
 func (s *Sessions) Running(id string) []Task {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.tasks(id, false)
-}
-
-func (s *Sessions) tasks(id string, includeFinished bool) []Task {
 	result := []Task{}
 	for key, session := range s.tabs {
 		if id != "" && id != key.workspace {
@@ -140,15 +140,13 @@ func (s *Sessions) tasks(id string, includeFinished bool) []Task {
 		}
 		select {
 		case <-session.Done():
-			if !includeFinished {
-				continue
-			}
+			continue
 		default:
 		}
-		result = append(result, session)
+		result = append(result, Task{id: session.ID(), title: session.Title()})
 	}
 	for _, task := range s.services.Tasks(id) {
-		result = append(result, task)
+		result = append(result, Task{id: task.ID(), title: task.Title()})
 	}
 	return result
 }
@@ -193,25 +191,50 @@ func (s *Sessions) Quit(ctx context.Context, confirmed []string) error {
 }
 
 func (s *Sessions) stopConfirmed(ctx context.Context, id string, confirmed []string) error {
-	current := s.tasks(id, false)
-	if len(current) != len(confirmed) {
-		return errors.New("任务列表已更改，请重新确认")
-	}
-	for _, session := range current {
-		if !slices.Contains(confirmed, session.ID()) {
+	remaining := make(map[string]struct{}, len(confirmed))
+	for _, runID := range confirmed {
+		if _, ok := remaining[runID]; ok {
 			return errors.New("任务列表已更改，请重新确认")
 		}
+		remaining[runID] = struct{}{}
+	}
+	terminals := []Session{}
+	for key, session := range s.tabs {
+		if id != "" && id != key.workspace {
+			continue
+		}
+		// 已退出的会话不参与确认，仍需检查回收结果。
+		terminals = append(terminals, session)
+		select {
+		case <-session.Done():
+			continue
+		default:
+		}
+		runID := session.ID()
+		if _, ok := remaining[runID]; !ok {
+			return errors.New("任务列表已更改，请重新确认")
+		}
+		delete(remaining, runID)
+	}
+	// 服务可在会话锁内自行重试，由管理器一次核对并登记整批停止。
+	pending, err := s.services.StopConfirmed(id, remaining)
+	if err != nil {
+		return err
 	}
 	var group sync.WaitGroup
-	// 连已退出会话也检查一次，避免进程等待错误被忽略。
-	tasks := s.tasks(id, true)
-	errs := make(chan error, len(tasks))
-	for _, session := range tasks {
+	errs := make(chan error, len(terminals)+len(pending))
+	run := func(title string, wait func(context.Context) error) {
 		group.Go(func() {
-			if err := stop(ctx, session); err != nil {
+			if err := stop(ctx, title, wait); err != nil {
 				errs <- err
 			}
 		})
+	}
+	for _, task := range pending {
+		run(task.Title(), task.Wait)
+	}
+	for _, session := range terminals {
+		run(session.Title(), session.Stop)
 	}
 	group.Wait()
 	close(errs)
@@ -222,11 +245,11 @@ func (s *Sessions) stopConfirmed(ctx context.Context, id string, confirmed []str
 	return errors.Join(failures...)
 }
 
-func stop(ctx context.Context, session Task) error {
+func stop(ctx context.Context, title string, wait func(context.Context) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if err := session.Stop(ctx); err != nil {
-		return fmt.Errorf("停止任务 %s 失败: %w", session.Title(), err)
+	if err := wait(ctx); err != nil {
+		return fmt.Errorf("停止任务 %s 失败: %w", title, err)
 	}
 	return nil
 }

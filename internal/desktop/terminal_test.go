@@ -74,10 +74,12 @@ func newHarness(t *testing.T) *harness {
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		for _, s := range h.sessions.Running("") {
-			if err := s.Stop(ctx); err != nil {
-				t.Error(err)
-			}
+		ids := []string{}
+		for _, task := range h.sessions.Running("") {
+			ids = append(ids, task.ID())
+		}
+		if err := h.sessions.Quit(ctx, ids); err != nil {
+			t.Error(err)
 		}
 	})
 	return h

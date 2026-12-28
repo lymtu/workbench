@@ -365,35 +365,80 @@ func (m *Manager) stopped(key Key, e *entry) {
 	}
 }
 
-// Task 绑定确认时的任务标识。清单由工作区层在阻止新启动后重新核对。
+// Task 是确认时的只读快照。
 type Task struct {
-	manager *Manager
-	key     Key
-	id      string
-	title   string
+	id    string
+	title string
 }
 
-func (t Task) ID() string                     { return t.id }
-func (t Task) Title() string                  { return t.title }
-func (t Task) Stop(ctx context.Context) error { return t.manager.Stop(ctx, t.key) }
+func (t Task) ID() string    { return t.id }
+func (t Task) Title() string { return t.title }
 
-func (m *Manager) Tasks(id string) []Task {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	tasks := []Task{}
+func (e *entry) taskTitle() string {
+	if e.state.Title == "" {
+		return "服务启动中"
+	}
+	return e.state.Title
+}
+
+// activeKeys 由持锁的调用方使用，空工作区 ID 表示全部工作区。
+func (m *Manager) activeKeys(id string) []Key {
+	keys := []Key{}
 	for key, e := range m.entries {
 		if id != "" && key.WorkspaceID != id {
 			continue
 		}
 		if e.taskID != "" {
-			title := e.state.Title
-			if title == "" {
-				title = "服务启动中"
-			}
-			tasks = append(tasks, Task{manager: m, key: key, id: e.taskID, title: title})
+			keys = append(keys, key)
 		}
 	}
+	return keys
+}
+
+func (m *Manager) Tasks(id string) []Task {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	keys := m.activeKeys(id)
+	tasks := make([]Task, 0, len(keys))
+	for _, key := range keys {
+		e := m.entries[key]
+		tasks = append(tasks, Task{id: e.taskID, title: e.taskTitle()})
+	}
 	return tasks
+}
+
+// PendingStop 只等待已登记的停止结果，取消等待不会撤销停止。
+type PendingStop struct {
+	title    string
+	stopping *shutdown
+}
+
+func (p PendingStop) Title() string                  { return p.title }
+func (p PendingStop) Wait(ctx context.Context) error { return p.stopping.wait(ctx) }
+
+// StopConfirmed 在同一把锁内核对整批任务并登记停止，防止重试或重启在两步之间替换任务。
+// id 为空时核对全部工作区。调用方在返回后分别等待各项结果。
+func (m *Manager) StopConfirmed(id string, confirmed map[string]struct{}) ([]PendingStop, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	keys := m.activeKeys(id)
+	if len(keys) != len(confirmed) {
+		return nil, errors.New("任务列表已更改，请重新确认")
+	}
+	for _, key := range keys {
+		if _, ok := confirmed[m.entries[key].taskID]; !ok {
+			return nil, errors.New("任务列表已更改，请重新确认")
+		}
+	}
+
+	pending := make([]PendingStop, 0, len(keys))
+	for _, key := range keys {
+		pending = append(pending, PendingStop{
+			title:    m.entries[key].taskTitle(),
+			stopping: m.requestStop(key),
+		})
+	}
+	return pending, nil
 }
 
 // CheckRemoval 和 Forget 之间由工作区层禁止新启动，避免删除运行中服务的配置。
